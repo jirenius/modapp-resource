@@ -209,6 +209,27 @@ class Collection {
 
 export default Collection;
 
+/**
+ * Compare function for objects with a sortOrder property that will be sorted in
+ * ascending order.
+ *
+ * If any value is not an object or does not have a sortOrder
+ * property that is a number, the objects will be sorted last.
+ *
+ * If neither value has a sortOrder property, 0 is returned.
+ * @param {object} a Object with sortOrder property.
+ * @param {object} b Object with sortOrder property.
+ * @returns {number} A compare number. See the Array.sort method for more info.
+ */
 export function sortOrderCompare(a, b) {
+	// Validate we have actial sort order numbers
+	if (!a || !b) {
+		return a ? -1 : b ? 1 : 0;
+	}
+	let an = Number(a.sortOrder);
+	let bn = Number(b.sortOrder);
+	if (isNaN(an) || isNaN(bn)) {
+		return !isNaN(an) ? -1 : !isNaN(bn) ? 1 : 0;
+	}
 	return a.sortOrder - b.sortOrder;
 };

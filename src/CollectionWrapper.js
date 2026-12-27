@@ -112,11 +112,11 @@ class CollectionWrapper {
 	 * @returns {object}
 	 */
 	getCollection() {
-		return this.collection;
+		return this._collection;
 	}
 
 	toJSON() {
-		return this._array().map(m => m.toJSON ? m.toJSON() : m);
+		return this._array().map(m => m && m.toJSON ? m.toJSON() : m);
 	}
 
 	/**
