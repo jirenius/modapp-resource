@@ -1,4 +1,4 @@
-import SortedMap from './SortedMap';
+import SortedMap from './SortedMap.js';
 import eventBus from 'modapp-eventbus';
 import { obj } from 'modapp-utils';
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import Model from './Model';
-import ModelWrapper from './ModelWrapper';
+import Model from './Model.js';
+import ModelWrapper from './ModelWrapper.js';
 import eventBus from 'modapp-eventbus';
 
 describe("ModelWrapper", () => {

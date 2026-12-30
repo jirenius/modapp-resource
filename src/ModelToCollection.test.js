@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
-import Model from './Model';
-import ModelToCollection from './ModelToCollection';
+import Model from './Model.js';
+import ModelToCollection from './ModelToCollection.js';
 
 describe("ModelToCollection", () => {
 	let items;

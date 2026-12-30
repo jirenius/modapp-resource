@@ -1,6 +1,6 @@
 import eventBus from 'modapp-eventbus';
 import { array } from 'modapp-utils';
-import { getProps, patchDiff } from './utils';
+import { getProps, patchDiff } from './utils.js';
 
 function compare(a, b) {
 	return a.key.localeCompare(b.key);

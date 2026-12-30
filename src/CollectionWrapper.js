@@ -1,6 +1,6 @@
 import eventBus from 'modapp-eventbus';
 import { array, obj } from 'modapp-utils';
-import { toArray, patchDiff } from './utils';
+import { toArray, patchDiff } from './utils.js';
 
 /**
  * A wrapper for a {@link module:modapp~Collection}, exposing the underlaying

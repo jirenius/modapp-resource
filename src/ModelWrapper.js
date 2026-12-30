@@ -1,6 +1,6 @@
 import eventBus from 'modapp-eventbus';
-import Model from './Model';
-import { getProps } from './utils';
+import Model from './Model.js';
+import { getProps } from './utils.js';
 
 /**
  * A wrapper for a {@link module:modapp~Model}, exposing the underlaying data

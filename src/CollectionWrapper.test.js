@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
-import Model from './Model';
-import Collection from './Collection';
-import CollectionWrapper from './CollectionWrapper';
+import Model from './Model.js';
+import Collection from './Collection.js';
+import CollectionWrapper from './CollectionWrapper.js';
 import eventBus from 'modapp-eventbus';
 
 describe("CollectionWrapper", () => {
