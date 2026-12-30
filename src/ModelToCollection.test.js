@@ -1,3 +1,6 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import Model from './Model';
 import ModelToCollection from './ModelToCollection';
 
@@ -8,11 +11,11 @@ describe("ModelToCollection", () => {
 	let nestedModel;
 	let collection;
 	let recordedEvents;
-	let eventRecorder = (event) => jest.fn(e => recordedEvents.push(Object.assign(e, { event })));
+	const eventRecorder = event => e => recordedEvents.push(Object.assign(e, { event }));
 
-	jest.useFakeTimers();
+	beforeEach(t => {
+		t.mock.timers.enable({ apis: [ 'setTimeout' ] });
 
-	beforeEach(() => {
 		items = {
 			10: { id: 10, fruit: 'banana', hidden: true },
 			20: { id: 20, fruit: 'pineapple' },
@@ -53,10 +56,10 @@ describe("ModelToCollection", () => {
 	describe("toArray", () => {
 		it("returns array of collection items in correct order", () => {
 			collection = new ModelToCollection(model);
-			expect(collection.toArray().map(m => m.fruit)).toEqual([ 'banana', 'pineapple', 'orange', 'apple' ]);
+			assert.deepStrictEqual(collection.toArray().map(m => m.fruit), [ 'banana', 'pineapple', 'orange', 'apple' ]);
 		});
 
-		it("returns array of collection items in correct order after item is removed and then modified", () => {
+		it("returns array of collection items in correct order after item is removed and then modified", t => {
 			collection = new ModelToCollection(nestedModel, {
 				compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit),
 				filter: (k, v) => !v.hidden
@@ -65,14 +68,14 @@ describe("ModelToCollection", () => {
 			nestedModel.set({ 10: undefined });
 			models[10].set({ hidden: false });
 
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 
-			expect(collection.toArray().map(m => m.fruit)).toEqual([ 'apple', 'pineapple' ]);
+			assert.deepStrictEqual(collection.toArray().map(m => m.fruit), [ 'apple', 'pineapple' ]);
 		});
 	});
 
 	describe("model change event", () => {
-		test.each([
+		const cases = [
 			// No change
 			[{}, [ 'banana', 'pineapple', 'orange', 'apple' ]],
 			// Added item
@@ -94,44 +97,48 @@ describe("ModelToCollection", () => {
 			[{ 10: { id: 10, fruit: 'kiwi' }}, [ 'kiwi', 'pineapple', 'orange', 'apple' ]],
 			[{ 20: { id: 20, fruit: 'kiwi' }}, [ 'banana', 'kiwi', 'orange', 'apple' ]],
 			[{ 40: { id: 40, fruit: 'kiwi' }}, [ 'banana', 'pineapple', 'orange', 'kiwi' ]],
-		])("given model set event=%o, results in mapped fruits equals %p", (event, expected) => {
-			collection = new ModelToCollection(model, {
-				compare: (a, b) => a.value.id - b.value.id
-			});
-			collection.on('add', eventRecorder('add'));
-			collection.on('remove', eventRecorder('remove'));
+		];
 
-			let arr = collection.toArray();
+		for (const [ event, expected ] of cases) {
+			it(`setting ${inspect(event)} yields ${inspect(expected)}`, t => {
+				collection = new ModelToCollection(model, {
+					compare: (a, b) => a.value.id - b.value.id
+				});
+				collection.on('add', eventRecorder('add'));
+				collection.on('remove', eventRecorder('remove'));
 
-			model.set(event);
+				let arr = collection.toArray();
 
-			jest.runAllTimers();
-			try {
-				expect(collection.toArray().map(m => m.fruit)).toEqual(expected);
-				expect(collection.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
+				model.set(event);
+
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(collection.toArray().map(m => m.fruit), expected);
+					assert.strictEqual(collection.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
 					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+			});
+		}
 	});
 
 	describe("model change event with filter", () => {
-		test.each([
+		const cases = [
 			// No change
 			[{}, [ 'pineapple', 'apple' ]],
 			// Added item
@@ -158,45 +165,49 @@ describe("ModelToCollection", () => {
 			[{ 20: { id: 20, fruit: 'pineapple', hidden: true }}, [ 'apple' ]],
 			[{ 30:	{ id: 30, fruit: 'orange', hidden: false }}, [ 'pineapple', 'orange', 'apple' ]],
 			[{ 40:	{ id: 40, fruit: 'apple', hidden: true }}, [ 'pineapple' ]],
-		])("given model set event=%o, results in mapped fruits equals %p", (event, expected) => {
-			collection = new ModelToCollection(model, {
-				compare: (a, b) => a.value.id - b.value.id,
-				filter: (k, v) => !v.hidden
-			});
-			collection.on('add', eventRecorder('add'));
-			collection.on('remove', eventRecorder('remove'));
+		];
 
-			let arr = collection.toArray();
+		for (const [ event, expected ] of cases) {
+			it(`setting ${inspect(event)} yields ${inspect(expected)}`, t => {
+				collection = new ModelToCollection(model, {
+					compare: (a, b) => a.value.id - b.value.id,
+					filter: (k, v) => !v.hidden
+				});
+				collection.on('add', eventRecorder('add'));
+				collection.on('remove', eventRecorder('remove'));
 
-			model.set(event);
+				let arr = collection.toArray();
 
-			jest.runAllTimers();
-			try {
-				expect(collection.toArray().map(m => m.fruit)).toEqual(expected);
-				expect(collection.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
+				model.set(event);
+
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(collection.toArray().map(m => m.fruit), expected);
+					assert.strictEqual(collection.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
 					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+			});
+		}
 	});
 
 	describe("nested model change event", () => {
-		test.each([
+		const cases = [
 			// No change
 			[ null, {}, [ 'apple', 'banana', 'orange', 'pineapple' ]],
 			// Updates of first item (40 = apple)
@@ -213,46 +224,50 @@ describe("ModelToCollection", () => {
 			[ 20, { fruit: 'abiu' }, [ 'abiu', 'apple', 'banana', 'orange' ]],
 			[ 20, { fruit: 'kiwi' }, [ 'apple', 'banana', 'kiwi', 'orange' ]],
 			[ 20, { fruit: 'tomato' }, [ 'apple', 'banana', 'orange', 'tomato' ]],
-		])("given model %s change event=%o, results in mapped fruits equals %p", (modelId, event, expected) => {
-			collection = new ModelToCollection(nestedModel, {
-				compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit)
-			});
-			collection.on('add', eventRecorder('add'));
-			collection.on('remove', eventRecorder('remove'));
+		];
 
-			let arr = collection.toArray();
+		for (const [ modelId, event, expected ] of cases) {
+			it(`changing model ${modelId} with ${inspect(event)} yields ${inspect(expected)}`, t => {
+				collection = new ModelToCollection(nestedModel, {
+					compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit)
+				});
+				collection.on('add', eventRecorder('add'));
+				collection.on('remove', eventRecorder('remove'));
 
-			if (modelId !== null) {
-				models[modelId].set(event);
-			}
+				let arr = collection.toArray();
 
-			jest.runAllTimers();
-			try {
-				expect(collection.toArray().map(m => m.fruit)).toEqual(expected);
-				expect(collection.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
-					}
+				if (modelId !== null) {
+					models[modelId].set(event);
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(collection.toArray().map(m => m.fruit), expected);
+					assert.strictEqual(collection.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
+					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
+				}
+			});
+		}
 	});
 
 	describe("nested model change event with filter", () => {
-		test.each([
+		const cases = [
 			// No change
 			[ null, {}, [ 'apple', 'pineapple' ], 0 ],
 			// Updates of first item (40 = apple)
@@ -274,44 +289,48 @@ describe("ModelToCollection", () => {
 			[ 20, { hidden: true }, [ 'apple' ], 1 ],
 			[ 30, { hidden: false }, [ 'apple', 'orange', 'pineapple' ], 1 ],
 			[ 40, { hidden: true }, [ 'pineapple' ], 1 ],
-		])("given model %s change event=%o, results in mapped fruits equals %p in %d events", (modelId, event, expected, expectedEvents) => {
-			collection = new ModelToCollection(nestedModel, {
-				compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit),
-				filter: (k, v) => !v.hidden
-			});
-			collection.on('add', eventRecorder('add'));
-			collection.on('remove', eventRecorder('remove'));
+		];
 
-			let arr = collection.toArray();
+		for (const [ modelId, event, expected, expectedEvents ] of cases) {
+			it(`changing model ${modelId} with ${inspect(event)} yields ${inspect(expected)} in ${expectedEvents} events`, t => {
+				collection = new ModelToCollection(nestedModel, {
+					compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit),
+					filter: (k, v) => !v.hidden
+				});
+				collection.on('add', eventRecorder('add'));
+				collection.on('remove', eventRecorder('remove'));
 
-			if (modelId !== null) {
-				models[modelId].set(event);
-			}
+				let arr = collection.toArray();
 
-			jest.runAllTimers();
-			try {
-				expect(collection.toArray().map(m => m.fruit)).toEqual(expected);
-				expect(collection.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
-					}
+				if (modelId !== null) {
+					models[modelId].set(event);
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-				expect(recordedEvents.length).toEqual(expectedEvents);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(collection.toArray().map(m => m.fruit), expected);
+					assert.strictEqual(collection.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
+					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+					assert.strictEqual(recordedEvents.length, expectedEvents);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
+				}
+			});
+		}
 	});
 
 	describe("iterator", () => {
@@ -320,9 +339,9 @@ describe("ModelToCollection", () => {
 			let arr = collection.toArray();
 			for (let item of collection) {
 				let expected = arr.shift();
-				expect(item).toBe(expected);
+				assert.strictEqual(item, expected);
 			}
-			expect(arr.length).toBe(0);
+			assert.strictEqual(arr.length, 0);
 		});
 	});
 });

@@ -1,3 +1,5 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 import Model from './Model';
 import Collection from './Collection';
 import CollectionToModel from './CollectionToModel';
@@ -7,9 +9,9 @@ describe("CollectionToModel", () => {
 	let collection;
 	let wrapper;
 
-	jest.useFakeTimers();
+	beforeEach(t => {
+		t.mock.timers.enable({ apis: [ 'setTimeout' ] });
 
-	beforeEach(() => {
 		items = {
 			10: { id: 10, fruit: 'banana' },
 			20: { id: 20, fruit: 'pineapple' },
@@ -25,8 +27,6 @@ describe("CollectionToModel", () => {
 				items[40]
 			]
 		});
-
-		// recordedEvents = [];
 	});
 
 	afterEach(() => {
@@ -39,7 +39,7 @@ describe("CollectionToModel", () => {
 	describe("props", () => {
 		it("returns items as model properties", () => {
 			wrapper = new CollectionToModel(collection, item => item.id);
-			expect(wrapper.props).toMatchObject({
+			assert.partialDeepStrictEqual(wrapper.props, {
 				10: { id: 10, fruit: 'banana' },
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
@@ -51,7 +51,7 @@ describe("CollectionToModel", () => {
 	describe("toJSON", () => {
 		it("returns json object", () => {
 			wrapper = new CollectionToModel(collection, item => item.id);
-			expect(wrapper.toJSON()).toEqual({
+			assert.deepStrictEqual(wrapper.toJSON(), {
 				10: { id: 10, fruit: 'banana' },
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
@@ -61,60 +61,60 @@ describe("CollectionToModel", () => {
 	});
 
 	describe("on", () => {
-		it("triggers change event on add", () => {
+		it("triggers change event on add", t => {
 			wrapper = new CollectionToModel(collection, item => item.id);
-			let onChange = jest.fn();
+			const onChange = t.mock.fn();
 			let passionfruit = { id: 50, fruit: 'kiwi' };
 			wrapper.on('change', onChange);
 			collection.add(passionfruit);
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 
-			expect(wrapper.props).toMatchObject({
+			assert.partialDeepStrictEqual(wrapper.props, {
 				10: { id: 10, fruit: 'banana' },
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
 				40:	{ id: 40, fruit: 'apple' },
 				50:	{ id: 50, fruit: 'kiwi' }
 			});
-			expect(onChange).toHaveBeenCalledTimes(1);
-			expect(onChange.mock.calls[0][0]).toMatchObject({ 50: undefined });
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(onChange.mock.calls[0].arguments[0], { 50: undefined });
 
 			wrapper.off('change', onChange);
 		});
 
-		it("triggers change event on remove", () => {
+		it("triggers change event on remove", t => {
 			wrapper = new CollectionToModel(collection, item => item.id);
-			let onChange = jest.fn();
+			const onChange = t.mock.fn();
 			wrapper.on('change', onChange);
 			collection.remove(20);
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 
-			expect(wrapper.props).toMatchObject({
+			assert.partialDeepStrictEqual(wrapper.props, {
 				10: { id: 10, fruit: 'banana' },
 				30:	{ id: 30, fruit: 'orange' },
 				40:	{ id: 40, fruit: 'apple' }
 			});
-			expect(onChange).toHaveBeenCalledTimes(1);
-			expect(onChange.mock.calls[0][0]).toMatchObject({ 20: { id: 20, fruit: 'pineapple' }});
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(onChange.mock.calls[0].arguments[0], { 20: { id: 20, fruit: 'pineapple' }});
 
 			wrapper.off('change', onChange);
 		});
 
-		it("triggers change event on setCollection without previous collection", () => {
+		it("triggers change event on setCollection without previous collection", t => {
 			wrapper = new CollectionToModel(null, item => item.id);
-			let onChange = jest.fn();
+			const onChange = t.mock.fn();
 			wrapper.on('change', onChange);
 			wrapper.setCollection(collection);
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 
-			expect(wrapper.props).toMatchObject({
+			assert.partialDeepStrictEqual(wrapper.props, {
 				10: { id: 10, fruit: 'banana' },
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
 				40:	{ id: 40, fruit: 'apple' },
 			});
-			expect(onChange).toHaveBeenCalledTimes(1);
-			expect(onChange.mock.calls[0][0]).toMatchObject({
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(onChange.mock.calls[0].arguments[0], {
 				10: undefined,
 				20: undefined,
 				30: undefined,
@@ -124,9 +124,9 @@ describe("CollectionToModel", () => {
 			wrapper.off('change', onChange);
 		});
 
-		it("triggers change event on setCollection with previous collection", () => {
+		it("triggers change event on setCollection with previous collection", t => {
 			wrapper = new CollectionToModel(collection, item => item.id);
-			let onChange = jest.fn();
+			const onChange = t.mock.fn();
 			wrapper.on('change', onChange);
 			wrapper.setCollection(new Collection({
 				modelFactory: item => new Model({ data: item }),
@@ -137,16 +137,16 @@ describe("CollectionToModel", () => {
 					{ id: 50, fruit: 'kiwi' }
 				]
 			}));
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 
-			expect(wrapper.props).toMatchObject({
+			assert.partialDeepStrictEqual(wrapper.props, {
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
 				40:	{ id: 40, fruit: 'apple' },
 				50: { id: 50, fruit: 'kiwi' },
 			});
-			expect(onChange).toHaveBeenCalledTimes(1);
-			expect(onChange.mock.calls[0][0]).toMatchObject({
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(onChange.mock.calls[0].arguments[0], {
 				10: { id: 10, fruit: 'banana' },
 				20: { id: 20, fruit: 'pineapple' },
 				30:	{ id: 30, fruit: 'orange' },
