@@ -1,3 +1,6 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import Model from './Model';
 import Collection from './Collection';
 import CollectionWrapper from './CollectionWrapper';
@@ -11,9 +14,12 @@ describe("CollectionWrapper", () => {
 	let getIdx;
 	let recordedEvents;
 	let recorderAttached;
-	var eventRecorder = (event) => jest.fn(e => recordedEvents.push(Object.assign(e, { event })));
+	const eventRecorder = event => e => recordedEvents.push(Object.assign(e, { event }));
 
-	jest.useFakeTimers();
+	function assertEvents(expected) {
+		assert.strictEqual(recordedEvents.length, expected.length);
+		expected.forEach((event, i) => assert.partialDeepStrictEqual(recordedEvents[i], event));
+	}
 
 	function attachRecorder() {
 		if (!recorderAttached && wrapper) {
@@ -31,7 +37,9 @@ describe("CollectionWrapper", () => {
 		}
 	}
 
-	beforeEach(() => {
+	beforeEach(t => {
+		t.mock.timers.enable({ apis: [ 'setTimeout' ] });
+
 		// Clear eventbus listeners
 		eventBus._evs = {};
 
@@ -54,7 +62,7 @@ describe("CollectionWrapper", () => {
 
 		idx = null;
 		recordedEvents = [];
-		getIdx = jest.fn(e => idx = e.idx);
+		getIdx = e => idx = e.idx;
 	});
 
 	afterEach(() => {
@@ -64,36 +72,36 @@ describe("CollectionWrapper", () => {
 			wrapper = null;
 		}
 		// Validate we dont have any undisposed listeners
-		expect(Object.keys(eventBus._evs)).toEqual([]);
+		assert.deepStrictEqual(Object.keys(eventBus._evs), []);
 	});
 
 	describe("map", () => {
 		it("returns mapped underlying collection without filter", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'pineapple', 'orange', 'apple' ]);
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'pineapple', 'orange', 'apple' ]);
 		});
 
-		it("adds new model to collection", () => {
+		it("adds new model to collection", t => {
 			wrapper = new CollectionWrapper(collection);
 
-			let onAdd = jest.fn();
+			const onAdd = t.mock.fn();
 			let passionfruit = { id: 50, fruit: 'passionfruit' };
 			wrapper.on('add', onAdd);
 			collection.add(passionfruit);
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'pineapple', 'orange', 'apple', 'passionfruit' ]);
-			expect(onAdd).toHaveBeenCalledTimes(1);
-			expect(onAdd.mock.calls[0][0]).toMatchObject({ idx: 4, item: passionfruit });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'pineapple', 'orange', 'apple', 'passionfruit' ]);
+			assert.strictEqual(onAdd.mock.callCount(), 1);
+			assert.partialDeepStrictEqual(onAdd.mock.calls[0].arguments[0], { idx: 4, item: passionfruit });
 			wrapper.off('add', onAdd);
 		});
 
-		it("removes model from collection", () => {
+		it("removes model from collection", t => {
 			wrapper = new CollectionWrapper(collection);
 			wrapper.on('remove', getIdx);
 			collection.remove(20);
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
-			expect(idx).toBe(1);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
+			assert.strictEqual(idx, 1);
 			wrapper.off('remove', getIdx);
 		});
 	});
@@ -101,20 +109,20 @@ describe("CollectionWrapper", () => {
 	describe("filter", () => {
 		it("returns filtered item set", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.filter(m => m.fruit.length <= 6).map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
+			assert.deepStrictEqual(wrapper.filter(m => m.fruit.length <= 6).map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
 		});
 	});
 
 	describe("atIndex", () => {
 		it("returns the item found at index", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.atIndex(2)).toMatchObject(items[30]);
+			assert.partialDeepStrictEqual(wrapper.atIndex(2), items[30]);
 		});
 
 		it("returns undefined when index is out of bounds", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.atIndex(-1)).toBe(undefined);
-			expect(wrapper.atIndex(collection.length)).toBe(undefined);
+			assert.strictEqual(wrapper.atIndex(-1), undefined);
+			assert.strictEqual(wrapper.atIndex(collection.length), undefined);
 		});
 
 		it("returns undefined when index is out of bounds of sliced collection", () => {
@@ -122,22 +130,22 @@ describe("CollectionWrapper", () => {
 				begin: 1,
 				end: -1
 			});
-			expect(wrapper.atIndex(-1)).toBe(undefined);
-			expect(wrapper.atIndex(collection.length - 2)).toBe(undefined);
+			assert.strictEqual(wrapper.atIndex(-1), undefined);
+			assert.strictEqual(wrapper.atIndex(collection.length - 2), undefined);
 		});
 
 		it("returns the item found at index with filter", () => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
-			expect(wrapper.atIndex(2)).toMatchObject(items[40]);
+			assert.partialDeepStrictEqual(wrapper.atIndex(2), items[40]);
 		});
 	});
 
 	describe("indexOf", () => {
 		it("returns the index of item in collection", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.indexOf(collection.atIndex(2))).toBe(2);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(2)), 2);
 		});
 
 		it("returns the index of item in sliced collection", () => {
@@ -145,13 +153,13 @@ describe("CollectionWrapper", () => {
 				begin: 1,
 				end: -1
 			});
-			expect(wrapper.indexOf(collection.atIndex(1))).toBe(0);
-			expect(wrapper.indexOf(collection.atIndex(2))).toBe(1);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(1)), 0);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(2)), 1);
 		});
 
 		it("returns -1 when item is not in the collection", () => {
 			wrapper = new CollectionWrapper(collection);
-			expect(wrapper.indexOf(items[50])).toBe(-1);
+			assert.strictEqual(wrapper.indexOf(items[50]), -1);
 		});
 
 		it("returns -1 when item is not included in sliced collection", () => {
@@ -159,31 +167,31 @@ describe("CollectionWrapper", () => {
 				begin: 1,
 				end: -1
 			});
-			expect(wrapper.indexOf(collection.atIndex(0))).toBe(-1);
-			expect(wrapper.indexOf(collection.atIndex(3))).toBe(-1);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(0)), -1);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(3)), -1);
 		});
 
 		it("returns the index of item in filtered collection", () => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
-			expect(wrapper.indexOf(collection.atIndex(0))).toBe(0);
-			expect(wrapper.indexOf(collection.atIndex(2))).toBe(1);
-			expect(wrapper.indexOf(collection.atIndex(3))).toBe(2);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(0)), 0);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(2)), 1);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(3)), 2);
 		});
 
 		it("returns -1 when item is excluded from filtered collection", () => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
-			expect(wrapper.indexOf(collection.atIndex(1))).toBe(-1);
+			assert.strictEqual(wrapper.indexOf(collection.atIndex(1)), -1);
 		});
 
 		it("returns -1 when item is not in a filtered collection", () => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
-			expect(wrapper.indexOf(items[50])).toBe(-1);
+			assert.strictEqual(wrapper.indexOf(items[50]), -1);
 		});
 	});
 
@@ -192,67 +200,67 @@ describe("CollectionWrapper", () => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'banana', 'orange', 'pineapple' ]);
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'banana', 'orange', 'pineapple' ]);
 		});
 
-		it("adds new model in sorted collection", () => {
+		it("adds new model in sorted collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
 			attachRecorder();
 			collection.add({ id: 50, fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'banana', 'orange', 'passionfruit', 'pineapple' ]);
-			expect(recordedEvents).toMatchObject([{ event: "add", idx: 3 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'banana', 'orange', 'passionfruit', 'pineapple' ]);
+			assertEvents([{ event: "add", idx: 3 }]);
 		});
 
-		it("removes model from sorted collection", () => {
+		it("removes model from sorted collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
 			attachRecorder();
 			collection.remove(10);
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'orange', 'pineapple' ]);
-			expect(recordedEvents).toMatchObject([{ event: "remove", idx: 1 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'orange', 'pineapple' ]);
+			assertEvents([{ event: "remove", idx: 1 }]);
 		});
 
-		it("moves model from sorted collection on model change affecting sorting", () => {
+		it("moves model from sorted collection on model change affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
 			attachRecorder();
 			collection.get(10).set({ fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'orange', 'passionfruit', 'pineapple' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'orange', 'passionfruit', 'pineapple' ]);
+			assertEvents([
 				{ event: 'remove', idx: 1 },
 				{ event: 'add', idx: 2 }
 			]);
 		});
 
-		it("emits no event from sorted collection on model change not affecting sorting", () => {
+		it("emits no event from sorted collection on model change not affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
 			attachRecorder();
 			collection.get(10).set({ fruit: 'kiwi' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'kiwi', 'orange', 'pineapple' ]);
-			expect(recordedEvents.length).toBe(0);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'kiwi', 'orange', 'pineapple' ]);
+			assert.strictEqual(recordedEvents.length, 0);
 		});
 
-		it("moves newly added model on model change affecting sorting", () => {
+		it("moves newly added model on model change affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
 			});
 			attachRecorder();
 			collection.add(items[50]);
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 			collection.get(50).set({ fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'apple', 'banana', 'orange', 'passionfruit', 'pineapple' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'banana', 'orange', 'passionfruit', 'pineapple' ]);
+			assertEvents([
 				{ event: "add", idx: 2 },
 				{ event: "remove", idx: 2 },
 				{ event: "add", idx: 3 },
@@ -265,103 +273,103 @@ describe("CollectionWrapper", () => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
 		});
 
-		it("adds new model in filtered collection", () => {
+		it("adds new model in filtered collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.add(items[50]);
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple', 'kiwi' ]);
-			expect(recordedEvents).toMatchObject([{ event: "add", idx: 3 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple', 'kiwi' ]);
+			assertEvents([{ event: "add", idx: 3 }]);
 		});
 
-		it("removes model from filtered collection", () => {
+		it("removes model from filtered collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.remove(30);
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'apple' ]);
-			expect(recordedEvents).toMatchObject([{ event: "remove", idx: 1 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'apple' ]);
+			assertEvents([{ event: "remove", idx: 1 }]);
 		});
 
-		it("does not trigger event on adding filtered model to collection", () => {
+		it("does not trigger event on adding filtered model to collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.add({ id: 50, fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
-			expect(recordedEvents.length).toBe(0);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
+			assert.strictEqual(recordedEvents.length, 0);
 		});
 
-		it("does not trigger event on removing filtered model from collection", () => {
+		it("does not trigger event on removing filtered model from collection", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.remove(20);
-			jest.runAllTimers();
-			expect(recordedEvents.length).toBe(0);
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
+			t.mock.timers.runAll();
+			assert.strictEqual(recordedEvents.length, 0);
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
 		});
 
-		it("adds filtered model on model change making filter true", () => {
+		it("adds filtered model on model change making filter true", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			let model = collection.get(20);
 			model.set({ fruit: 'kiwi' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'kiwi', 'orange', 'apple' ]);
-			expect(recordedEvents).toMatchObject([{ event: "add", idx: 1 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'kiwi', 'orange', 'apple' ]);
+			assertEvents([{ event: "add", idx: 1 }]);
 		});
 
-		it("removes filtered model on model change making filter false", () => {
+		it("removes filtered model on model change making filter false", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.get(10).set({ fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'orange', 'apple' ]);
-			expect(recordedEvents).toMatchObject([{ event: "remove", idx: 0 }]);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'orange', 'apple' ]);
+			assertEvents([{ event: "remove", idx: 0 }]);
 		});
 
-		it("removes newly added model on model change making filter false", () => {
+		it("removes newly added model on model change making filter false", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.add(items[50]);
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 			collection.get(50).set({ fruit: 'passionfruit' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple' ]);
+			assertEvents([
 				{ event: "add", idx: 3 },
 				{ event: "remove", idx: 3 }
 			]);
 		});
 
-		it("adds newly added filtered model on model change making filter true", () => {
+		it("adds newly added filtered model on model change making filter true", t => {
 			wrapper = new CollectionWrapper(collection, {
 				filter: m => m.fruit.length <= 6
 			});
 			attachRecorder();
 			collection.add({ id: 50, fruit: 'passionfruit' });
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 			collection.get(50).set({ fruit: 'kiwi' });
-			jest.runAllTimers();
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'banana', 'orange', 'apple', 'kiwi' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'banana', 'orange', 'apple', 'kiwi' ]);
+			assertEvents([
 				{ event: "add", idx: 3 }
 			]);
 		});
@@ -372,35 +380,35 @@ describe("CollectionWrapper", () => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => ({ id: m.id, fruit: m.fruit.toUpperCase() })
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual([ 'BANANA', 'PINEAPPLE', 'ORANGE', 'APPLE' ]);
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'BANANA', 'PINEAPPLE', 'ORANGE', 'APPLE' ]);
 		});
 
-		it("replaces mapped value on model change", () => {
+		it("replaces mapped value on model change", t => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => m.fruit
 			});
 			attachRecorder();
 			let model = collection.get(20);
 			model.set({ fruit: 'kiwi' });
-			jest.runAllTimers();
-			expect(wrapper.toArray()).toEqual([ 'banana', 'kiwi', 'orange', 'apple' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana', 'kiwi', 'orange', 'apple' ]);
+			assertEvents([
 				{ event: 'remove', idx: 1, item: 'pineapple' },
 				{ event: 'add', idx: 1, item: 'kiwi' }
 			]);
 		});
 
-		it("replaces mapped value on newly added model after model changed", () => {
+		it("replaces mapped value on newly added model after model changed", t => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => m.fruit
 			});
 			attachRecorder();
 			collection.add({ id: 50, fruit: 'passionfruit' });
-			jest.runAllTimers();
+			t.mock.timers.runAll();
 			collection.get(50).set({ fruit: 'kiwi' });
-			jest.runAllTimers();
-			expect(wrapper.toArray()).toEqual([ 'banana', 'pineapple', 'orange', 'apple', 'kiwi' ]);
-			expect(recordedEvents).toMatchObject([
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana', 'pineapple', 'orange', 'apple', 'kiwi' ]);
+			assertEvents([
 				{ event: 'add', idx: 4, item: 'passionfruit' },
 				{ event: 'remove', idx: 4, item: 'passionfruit' },
 				{ event: 'add', idx: 4, item: 'kiwi' }
@@ -409,7 +417,7 @@ describe("CollectionWrapper", () => {
 	});
 
 	describe("opt.begin", () => {
-		test.each([
+		const cases = [
 			[ 0, [ 'banana', 'pineapple', 'orange', 'apple' ]],
 			[ 1, [ 'pineapple', 'orange', 'apple' ]],
 			[ 3, [ 'apple' ]],
@@ -419,16 +427,20 @@ describe("CollectionWrapper", () => {
 			[ -3, [ 'pineapple', 'orange', 'apple' ]],
 			[ -4, [ 'banana', 'pineapple', 'orange', 'apple' ]],
 			[ -5, [ 'banana', 'pineapple', 'orange', 'apple' ]],
-		])("given opt.begin=%i, mapped fruits equals %p", (begin, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				begin
+		];
+
+		for (const [ begin, expected ] of cases) {
+			it(`begin=${begin} maps to ${inspect(expected)}`, () => {
+				wrapper = new CollectionWrapper(collection, {
+					begin
+				});
+				assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual(expected);
-		});
+		}
 	});
 
 	describe("opt.end", () => {
-		test.each([
+		const cases = [
 			[ 0, []],
 			[ 1, [ 'banana' ]],
 			[ 3, [ 'banana', 'pineapple', 'orange' ]],
@@ -438,16 +450,20 @@ describe("CollectionWrapper", () => {
 			[ -3, [ 'banana' ]],
 			[ -4, []],
 			[ -5, []],
-		])("given opt.end=%i, mapped fruits equals %p", (end, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				end
+		];
+
+		for (const [ end, expected ] of cases) {
+			it(`end=${end} maps to ${inspect(expected)}`, () => {
+				wrapper = new CollectionWrapper(collection, {
+					end
+				});
+				assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual(expected);
-		});
+		}
 	});
 
-	describe("opt.begin & opt.end", () => {
-		test.each([
+	describe("opt.begin & opt.end mapping", () => {
+		const cases = [
 			[ 1, 0, []],
 			[ 1, 1, []],
 			[ 1, 3, [ 'pineapple', 'orange' ]],
@@ -476,17 +492,21 @@ describe("CollectionWrapper", () => {
 			[ -2, -1, [ 'orange' ]],
 			[ -1, 0, []],
 			[ -1, 5, [ 'apple' ]],
-		])("given opt.begin=%i, and opt.end=%i, mapped fruits equals %p", (begin, end, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				begin,
-				end
+		];
+
+		for (const [ begin, end, expected ] of cases) {
+			it(`begin=${begin}, end=${end} maps to ${inspect(expected)}`, () => {
+				wrapper = new CollectionWrapper(collection, {
+					begin,
+					end
+				});
+				assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual(expected);
-		});
+		}
 	});
 
-	describe("opt.begin & opt.end", () => {
-		test.each([
+	describe("opt.begin & opt.end iteration", () => {
+		const cases = [
 			[ 1, 0, []],
 			[ 1, 1, []],
 			[ 1, 3, [ 'pineapple', 'orange' ]],
@@ -515,23 +535,27 @@ describe("CollectionWrapper", () => {
 			[ -2, -1, [ 'orange' ]],
 			[ -1, 0, []],
 			[ -1, 5, [ 'apple' ]],
-		])("given opt.begin=%i, and opt.end=%i, mapped fruits equals %p", (begin, end, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				begin,
-				end
+		];
+
+		for (const [ begin, end, expected ] of cases) {
+			it(`begin=${begin}, end=${end} iterates over ${inspect(expected)}`, () => {
+				wrapper = new CollectionWrapper(collection, {
+					begin,
+					end
+				});
+				assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
+				// Test iterator
+				let list = [];
+				for (let item of wrapper) {
+					list.push(item.fruit);
+				}
+				assert.deepStrictEqual(list, expected);
 			});
-			expect(wrapper.map(m => m.fruit)).toEqual(expected);
-			// Test iterator
-			let list = [];
-			for (let item of wrapper) {
-				list.push(item.fruit);
-			}
-			expect(list).toEqual(expected);
-		});
+		}
 	});
 
 	describe("add event on sliced collection", () => {
-		test.each([
+		const cases = [
 			// No slicing
 			[ 0, null, 0, [ 'kiwi', 'banana', 'pineapple', 'orange', 'apple' ]],
 			// Begin bound to start
@@ -645,42 +669,46 @@ describe("CollectionWrapper", () => {
 			[ -3, -1, 0, [ 'pineapple', 'orange' ]],
 			[ -3, -1, 2, [ 'kiwi', 'orange' ]],
 			[ -3, -1, 4, [ 'orange', 'apple' ]],
-		])("given opt.begin=%i, and opt.end=%p, with 'kiwi' added at idx=%i, mapped fruits equals %p", (begin, end, idx, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				begin,
-				end
-			});
-			attachRecorder();
-			let arr = wrapper.toArray();
-			let kiwi = { id: 50, fruit: 'kiwi' };
-			collection.add(kiwi, idx);
-			jest.runAllTimers();
-			try {
-				expect(wrapper.map(m => m.fruit)).toEqual(expected);
-				expect(wrapper.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
+		];
+
+		for (const [ i, [ begin, end, idx, expected ]] of cases.entries()) {
+			it(`#${i + 1} adding kiwi at index ${idx} with begin=${begin}, end=${end} yields ${inspect(expected)}`, t => {
+				wrapper = new CollectionWrapper(collection, {
+					begin,
+					end
+				});
+				attachRecorder();
+				let arr = wrapper.toArray();
+				let kiwi = { id: 50, fruit: 'kiwi' };
+				collection.add(kiwi, idx);
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
+					assert.strictEqual(wrapper.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
 					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+			});
+		}
 	});
 
 	describe("remove event on sliced collection", () => {
-		test.each([
+		const cases = [
 			// No slicing
 			[ 0, null, 0, [ 'pineapple', 'orange', 'apple' ]],
 			[ 0, null, 2, [ 'banana', 'pineapple', 'apple' ]],
@@ -800,37 +828,41 @@ describe("CollectionWrapper", () => {
 			[ -1, -1, 0, []],
 			[ -1, -1, 3, []],
 			[ -1, -3, 1, []],
-		])("given opt.begin=%i, and opt.end=%p, with remove at idx=%i, mapped fruits equals %p", (begin, end, idx, expected) => {
-			wrapper = new CollectionWrapper(collection, {
-				begin,
-				end
-			});
-			attachRecorder();
-			let arr = wrapper.toArray();
-			collection.remove(collection.atIndex(idx).id);
-			jest.runAllTimers();
-			try {
-				expect(wrapper.map(m => m.fruit)).toEqual(expected);
-				expect(wrapper.length).toEqual(expected.length);
-				for (let e of recordedEvents) {
-					switch (e.event) {
-						case 'add':
-							expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-							arr.splice(e.idx, 0, e.item);
-							break;
-						case 'remove':
-							expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-							expect(e.item.fruit).toBe(arr[e.idx].fruit);
-							arr.splice(e.idx, 1);
-							break;
+		];
+
+		for (const [ i, [ begin, end, idx, expected ]] of cases.entries()) {
+			it(`#${i + 1} removing index ${idx} with begin=${begin}, end=${end} yields ${inspect(expected)}`, t => {
+				wrapper = new CollectionWrapper(collection, {
+					begin,
+					end
+				});
+				attachRecorder();
+				let arr = wrapper.toArray();
+				collection.remove(collection.atIndex(idx).id);
+				t.mock.timers.runAll();
+				try {
+					assert.deepStrictEqual(wrapper.map(m => m.fruit), expected);
+					assert.strictEqual(wrapper.length, expected.length);
+					for (let e of recordedEvents) {
+						switch (e.event) {
+							case 'add':
+								assert.ok(e.idx >= 0 && e.idx <= arr.length);
+								arr.splice(e.idx, 0, e.item);
+								break;
+							case 'remove':
+								assert.ok(e.idx >= 0 && e.idx < arr.length);
+								assert.strictEqual(e.item.fruit, arr[e.idx].fruit);
+								arr.splice(e.idx, 1);
+								break;
+						}
 					}
+					assert.deepStrictEqual(arr.map(m => m.fruit), expected);
+				} catch (err) {
+					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
+					throw err;
 				}
-				expect(arr.map(m => m.fruit)).toEqual(expected);
-			} catch (err) {
-				err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, fruit: e.item.fruit })), null, 2)}`;
-				throw err;
-			}
-		});
+			});
+		}
 	});
 
 	describe("iterator", () => {
@@ -839,9 +871,9 @@ describe("CollectionWrapper", () => {
 			let arr = wrapper.toArray();
 			for (let item of wrapper) {
 				let expected = arr.shift();
-				expect(item).toBe(expected);
+				assert.strictEqual(item, expected);
 			}
-			expect(arr.length).toBe(0);
+			assert.strictEqual(arr.length, 0);
 		});
 
 		it("iterates over each item in filtered collection", () => {
@@ -851,15 +883,15 @@ describe("CollectionWrapper", () => {
 			let arr = wrapper.toArray();
 			for (let item of wrapper) {
 				let expected = arr.shift();
-				expect(item).toBe(expected);
+				assert.strictEqual(item, expected);
 			}
-			expect(arr.length).toBe(0);
+			assert.strictEqual(arr.length, 0);
 		});
 	});
 
 	describe("setCollection", () => {
 		describe("emits remove and add events", () => {
-			test.each([
+			const cases = [
 				[ // No change
 					[ "foo", 42, true ],
 					[ "foo", 42, true ],
@@ -910,74 +942,39 @@ describe("CollectionWrapper", () => {
 					[ "bar", 42, true ],
 					2,
 				],
-			])("given firstCollection=%j, and secondCollection=%j gives changed values %j", (firstCollection, secondCollection, expectedEvents) => {
-				wrapper = new CollectionWrapper(firstCollection);
-				let arr = wrapper.toArray();
-				attachRecorder();
-				wrapper.setCollection(secondCollection);
-				jest.runAllTimers();
-				try {
-					expect(wrapper.toArray()).toEqual(secondCollection);
-					expect(recordedEvents.length).toBe(expectedEvents);
-					for (let e of recordedEvents) {
-						switch (e.event) {
-							case 'add':
-								expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-								arr.splice(e.idx, 0, e.item);
-								break;
-							case 'remove':
-								expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-								expect(e.item).toBe(arr[e.idx]);
-								arr.splice(e.idx, 1);
-								break;
+			];
+
+			for (const [ firstCollection, secondCollection, expectedEvents ] of cases) {
+				it(`changing ${inspect(firstCollection)} to ${inspect(secondCollection)} emits ${expectedEvents} events`, t => {
+					wrapper = new CollectionWrapper(firstCollection);
+					let arr = wrapper.toArray();
+					attachRecorder();
+					wrapper.setCollection(secondCollection);
+					t.mock.timers.runAll();
+					try {
+						assert.deepStrictEqual(wrapper.toArray(), secondCollection);
+						assert.strictEqual(recordedEvents.length, expectedEvents);
+						for (let e of recordedEvents) {
+							switch (e.event) {
+								case 'add':
+									assert.ok(e.idx >= 0 && e.idx <= arr.length);
+									arr.splice(e.idx, 0, e.item);
+									break;
+								case 'remove':
+									assert.ok(e.idx >= 0 && e.idx < arr.length);
+									assert.strictEqual(e.item, arr[e.idx]);
+									arr.splice(e.idx, 1);
+									break;
+							}
 						}
+						assert.deepStrictEqual(arr, secondCollection);
+					} catch (err) {
+						err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, item: e.item })), null, 2)}`;
+						throw err;
 					}
-					expect(arr).toEqual(secondCollection);
-				} catch (err) {
-					err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, item: e.item })), null, 2)}`;
-					throw err;
-				}
-			});
+				});
+			}
 		});
 	});
-
-	// describe("setCollection", () => {
-	// 	test.each([
-	// 		// No slicing
-	// 		[ 0, null, 0, [ 'pineapple', 'orange', 'apple' ]],
-	// 		[ -3, -1, 4, [ 'orange', 'apple' ]],
-	// 	])("given opt.begin=%i, and opt.end=%p, with 'kiwi' added at idx=%i, mapped fruits equals %p", (begin, end, idx, expected) => {
-	// 		wrapper = new CollectionWrapper(collection, {
-	// 			begin,
-	// 			end
-	// 		});
-	// 		attachRecorder();
-	// 		let arr = wrapper.toArray();
-	// 		let kiwi = { id: 50, fruit: 'kiwi' };
-	// 		collection.add(kiwi, idx);
-	// 		jest.runAllTimers();
-	// 		try {
-	// 			expect(wrapper.map(m => m.fruit)).toEqual(expected);
-	// 			expect(wrapper.length).toEqual(expected.length);
-	// 			for (let e of recordedEvents) {
-	// 				switch (e.event) {
-	// 					case 'add':
-	// 						expect(e.idx >= 0 && e.idx <= arr.length).toBe(true);
-	// 						arr.splice(e.idx, 0, e.item);
-	// 						break;
-	// 					case 'remove':
-	// 						expect(e.idx >= 0 && e.idx < arr.length).toBe(true);
-	// 						expect(e.item.fruit).toBe(arr[e.idx].fruit);
-	// 						arr.splice(e.idx, 1);
-	// 						break;
-	// 				}
-	// 			}
-	// 			expect(arr.map(m => m.fruit)).toEqual(expected);
-	// 		} catch (err) {
-	// 			err.message = `${err.message}\n\nevents:\n\t${JSON.stringify(recordedEvents.map(e => ({ event: e.event, idx: e.idx, item: e.item })), null, 2)}`;
-	// 			throw err;
-	// 		}
-	// 	});
-	// });
 
 });

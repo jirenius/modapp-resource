@@ -1,5 +1,6 @@
 /node_modules
 /coverage
+/.test-lib
 /package-lock.json
 /yarn.lock
 
