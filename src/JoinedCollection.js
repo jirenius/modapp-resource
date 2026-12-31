@@ -1,8 +1,27 @@
 import eventBus from 'modapp-eventbus';
 
+function listen(collection, onAdd, onRemove) {
+	if (!collection || typeof collection.on !== 'function') {
+		return null;
+	}
+
+	// The event bus can deliver queued callbacks after off() is called.
+	let active = true;
+	const add = ev => { if (active) onAdd(ev); };
+	const remove = ev => { if (active) onRemove(ev); };
+	collection.on('add', add);
+	collection.on('remove', remove);
+	return () => {
+		active = false;
+		collection.off('add', add);
+		collection.off('remove', remove);
+	};
+}
+
 /**
  * Creates a single collection out of an array or collection of arrays or
  * collections, joining them one after the other.
+ * Changes to observable collections become visible when their events arrive.
  */
 class JoinedCollection {
 
@@ -19,14 +38,10 @@ class JoinedCollection {
 		this._namespace = opt.namespace || 'joinedCollection';
 		this._eventBus = opt.eventBus || eventBus;
 
-		// Bind callbacks
-		this._onMainAdd = this._onMainAdd.bind(this);
-		this._onMainRemove = this._onMainRemove.bind(this);
-
 		this._subs = [];
 
 		if (this._collections) {
-			this._setListeners(true);
+			this._listenMain();
 			for (let c of this._collections) {
 				this._subs.push(this._addSubListeners(c));
 			}
@@ -39,7 +54,7 @@ class JoinedCollection {
 	get length() {
 		let l = 0;
 		for (let sub of this._subs) {
-			l += (sub.col && sub.col.length) || 0;
+			l += sub.items.length;
 		}
 		return l;
 	}
@@ -69,14 +84,13 @@ class JoinedCollection {
 	 */
 	setCollections(collections) {
 		collections = collections || null;
-		if (collections == this._collections) return;
+		if (collections == this._collections) return this;
 
 		// Send remove events for all items in previous collection.
-		if (this._collections) {
-			this._setListeners(false);
-			for (let c of this._collections) {
-				this._onMainRemove({ item: c, idx: 0 });
-			}
+		if (this._unlisten) this._unlisten();
+		this._unlisten = null;
+		while (this._subs.length) {
+			this._onMainRemove({ idx: 0 });
 		}
 
 		this._collections = collections;
@@ -88,7 +102,7 @@ class JoinedCollection {
 				this._onMainAdd({ item: c, idx: i });
 				i++;
 			}
-			this._setListeners(true);
+			this._listenMain();
 		}
 		return this;
 	}
@@ -99,53 +113,28 @@ class JoinedCollection {
 	 * @returns {*} Item located at the given index.
 	 */
 	atIndex(idx) {
-		if (this._collections && idx >= 0) {
-			let i = 0;
+		if (idx >= 0) {
 			for (let sub of this._subs) {
-				let l = (sub.col && sub.col.length) || 0;
-				i += l;
-				if (i > idx) {
-					i -= l;
-					for (let item of sub.col) {
-						if (i == idx) {
-							return item;
-						}
-						i++;
-					}
-					break;
+				if (idx < sub.items.length) {
+					return sub.items[idx];
 				}
+				idx -= sub.items.length;
 			}
 		}
 		return undefined;
 	}
 
-	_setListeners(on) {
-		let cb = on ? 'on' : 'off';
-		if (this._collections || typeof this._collections[cb] == 'function') {
-			return;
-		}
-		this._collections[cb]('add', this._onMainAdd);
-		this._collections[cb]('remove', this._onMainRemove);
+	_listenMain() {
+		this._unlisten = listen(this._collections, ev => this._onMainAdd(ev), ev => this._onMainRemove(ev));
 	}
 
 	_addSubListeners(c) {
-		if (!c || typeof c.on == 'function') {
-			return { col: c };
-		}
-		let sub = {};
-		sub.add = this._onSubAdd.bind(this, sub);
-		sub.remove = this._onSubRemove.bind(this, sub);
-		c.on('add', sub.add);
-		c.on('remove', sub.remove);
+		let sub = { col: c };
+		sub.unlisten = listen(c, ev => this._onSubAdd(sub, ev), ev => this._onSubRemove(sub, ev));
+		// Live collections can be several queued events ahead of the joined view.
+		// Keep plain arrays live since they have no change events.
+		sub.items = Array.isArray(c) && !sub.unlisten ? c : Array.from(c || []);
 		return sub;
-	}
-
-	_removeSubListeners(sub) {
-		let c = sub.col;
-		if (c && typeof c.off == 'function') {
-			c.off('add', sub.add);
-			c.off('remove', sub.remove);
-		}
 	}
 
 	_onMainAdd(ev) {
@@ -153,13 +142,13 @@ class JoinedCollection {
 		let c = ev.item;
 
 		// Create a new sub and add it to our list.
-		let sub = this._addSubListeners(c, true);
+		let sub = this._addSubListeners(c);
 		this._subs.splice(idx, 0, sub);
 
 		// Then we loop over it, emitting a lot of add events.
-		if (c && c.length) {
+		if (sub.items.length) {
 			let i = this._getIdxStart(idx);
-			for (let item of c) {
+			for (let item of sub.items) {
 				this._eventBus.emit(this, this._namespace + '.add', {
 					item,
 					idx: i
@@ -173,15 +162,13 @@ class JoinedCollection {
 		let idx = ev.idx;
 
 		// Get the sub, remove it from our list, and stop listening to it.
-		let sub = this._subs[idx];
-		this._sub.splice(idx, 1);
-		this._removeSubListeners(sub);
-		let c = sub.col;
+		let [ sub ] = this._subs.splice(idx, 1);
+		if (sub.unlisten) sub.unlisten();
 
 		// Then we loop over it, emitting a lot of remove events.
-		if (c && c.length) {
+		if (sub.items.length) {
 			let i = this._getIdxStart(idx);
-			for (let item of c) {
+			for (let item of sub.items) {
 				this._eventBus.emit(this, this._namespace + '.remove', {
 					item,
 					idx: i
@@ -192,6 +179,7 @@ class JoinedCollection {
 
 	_onSubAdd(sub, ev) {
 		let i = this._getSubStart(sub);
+		sub.items.splice(ev.idx, 0, ev.item);
 		this._eventBus.emit(this, this._namespace + '.add', {
 			item: ev.item,
 			idx: i + ev.idx
@@ -200,6 +188,7 @@ class JoinedCollection {
 
 	_onSubRemove(sub, ev) {
 		let i = this._getSubStart(sub);
+		sub.items.splice(ev.idx, 1);
 		this._eventBus.emit(this, this._namespace + '.remove', {
 			item: ev.item,
 			idx: i + ev.idx
@@ -210,7 +199,7 @@ class JoinedCollection {
 		let i = 0;
 		for (let j = 0; j < idx; j++) {
 			let s = this._subs[j];
-			i += (s.col && s.col.length) || 0;
+			i += s.items.length;
 		}
 		return i;
 	}
@@ -221,20 +210,19 @@ class JoinedCollection {
 			if (s === sub) {
 				return i;
 			}
-			i += (s.col && s.col.length) || 0;
+			i += s.items.length;
 		}
 		throw new Error("Collection not found: ", sub.col);
 	}
 
 
 	dispose() {
-		if (this._subs) {
-			for (let sub of this._subs) {
-				this._removeSubListeners(sub);
-			}
-			this._subs = [];
+		if (this._unlisten) this._unlisten();
+		this._unlisten = null;
+		for (let sub of this._subs) {
+			if (sub.unlisten) sub.unlisten();
 		}
-		this._setListeners(false);
+		this._subs = [];
 		this._collections = null;
 	}
 
@@ -260,7 +248,7 @@ class JoinedCollection {
 					// Get next iterator
 					while (!it) {
 						if (i >= len) return done;
-						it = arr[i].col[Symbol.iterator]();
+						it = arr[i].items[Symbol.iterator]();
 						i++;
 					}
 
