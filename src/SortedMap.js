@@ -48,17 +48,9 @@ export default function(compare) {
 	 * @returns {number} Index of value position before removal. -1 if key doesn't exist
 	 */
 	list.remove = function(key) {
-		var idx, value = map[key];
-		if (value === undefined) {
-			return -1;
-		}
-
-		delete map[key];
-		idx = compare
-			? array.binarySearch(list, value, compare)
-			: list.indexOf(value);
-
+		var idx = list.indexOfKey(key);
 		if (idx >= 0) {
+			delete map[key];
 			list.splice(idx, 1);
 		}
 
@@ -81,12 +73,25 @@ export default function(compare) {
 	 */
 	list.indexOfKey = function(key) {
 		var value = map[key];
-		if (!value) {
+		if (value === undefined) {
 			return -1;
 		}
-		return compare
-			? array.binarySearch(list, value, compare)
-			: list.indexOf(value);
+		if (!compare) {
+			return list.indexOf(value);
+		}
+
+		var idx = array.binarySearch(list, value, compare);
+		if (idx < 0) return -1;
+		if (list[idx] === value) return idx;
+
+		// Binary search can land anywhere among items that compare equally.
+		for (let i = idx - 1; i >= 0 && compare(list[i], value) === 0; i--) {
+			if (list[i] === value) return i;
+		}
+		for (let i = idx + 1; i < list.length && compare(list[i], value) === 0; i++) {
+			if (list[i] === value) return i;
+		}
+		return -1;
 	};
 
 	return list;
