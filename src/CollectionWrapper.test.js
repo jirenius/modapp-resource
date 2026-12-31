@@ -225,6 +225,42 @@ describe("CollectionWrapper", () => {
 			assertEvents([{ event: "remove", idx: 1 }]);
 		});
 
+		it("removes the requested model when two models sort equally", t => {
+			wrapper = new CollectionWrapper(collection, {
+				compare: (a, b) => a.fruit.length - b.fruit.length
+			});
+			attachRecorder();
+			collection.remove(30);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'apple', 'banana', 'pineapple' ]);
+			assertEvents([{ event: "remove", idx: 2, item: items[30] }]);
+		});
+
+		it("reports the filtered index when two models map to the same value", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit.length,
+				compare: (a, b) => a - b,
+				filter: m => m.id !== 40
+			});
+			attachRecorder();
+			collection.remove(30);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 6, 9 ]);
+			assertEvents([{ event: "remove", idx: 1, item: 6 }]);
+		});
+
+		it("keeps visible models when a hidden model sorts equally", t => {
+			wrapper = new CollectionWrapper(collection, {
+				compare: () => 0,
+				filter: m => m.id !== 10
+			});
+			attachRecorder();
+			collection.remove(10);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.id), [ 20, 30, 40 ]);
+			assertEvents([]);
+		});
+
 		it("moves model from sorted collection on model change affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
@@ -381,6 +417,55 @@ describe("CollectionWrapper", () => {
 				map: m => ({ id: m.id, fruit: m.fruit.toUpperCase() })
 			});
 			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'BANANA', 'PINEAPPLE', 'ORANGE', 'APPLE' ]);
+		});
+
+		it("removes the mapped value at its filtered index without sorting", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit,
+				filter: m => m.id !== 20
+			});
+			attachRecorder();
+			collection.remove(30);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana', 'apple' ]);
+			assertEvents([{ event: "remove", idx: 1, item: 'orange' }]);
+		});
+
+		it("removes the changed model when two models initially map to the same value", t => {
+			collection = new Collection({
+				modelFactory: data => new Model({ data }),
+				data: [{ id: 1, value: 6 }, { id: 2, value: 6 }]
+			});
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.value,
+				compare: (a, b) => a - b
+			});
+			const second = collection.get(2);
+			second.set({ value: 7 });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 6, 7 ]);
+
+			attachRecorder();
+			collection.remove(2);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 6 ]);
+			assertEvents([{ event: 'remove', idx: 1, item: 7 }]);
+		});
+
+		it("tracks the filtered index when a duplicate mapped value changes and moves", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit.length,
+				compare: (a, b) => a - b,
+				filter: m => m.id !== 40
+			});
+			attachRecorder();
+			collection.get(30).set({ fruit: 'passionfruit' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 6, 9, 12 ]);
+			assertEvents([
+				{ event: 'remove', idx: 1, item: 6 },
+				{ event: 'add', idx: 2, item: 12 }
+			]);
 		});
 
 		it("replaces mapped value on model change", t => {

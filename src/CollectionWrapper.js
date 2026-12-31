@@ -1,6 +1,6 @@
 import eventBus from 'modapp-eventbus';
 import { array, obj } from 'modapp-utils';
-import { toArray, patchDiff } from './utils.js';
+import { toArray, patchDiff, sortedIndexOf } from './utils.js';
 
 /**
  * A wrapper for a {@link module:modapp~Collection}, exposing the underlaying
@@ -270,29 +270,24 @@ class CollectionWrapper {
 		}
 	}
 
-	_indexOf(item) {
-		if (this._filter) {
-			return this._fIndexOf(item);
-		}
-		for (let i = 0; i < this._list.length; i++) {
-			let c = this._list[i];
-			if (c.m === item) {
-				return { cont: c, idx: i, fidx: i };
-			}
-		}
-		return { cont: null, idx: -1, fidx: -1 };
-	}
-
-	_fIndexOf(item) {
+	_sourceIndexOf(item) {
 		let fi = 0;
 		for (let i = 0; i < this._list.length; i++) {
 			let c = this._list[i];
-			if (c.m === item) {
-				return { cont: c, idx: i, fidx: fi };
+			if (c.i === item) {
+				return { cont: c, idx: i, fidx: this._filter ? fi : i };
 			}
 			if (c.f) fi++;
 		}
 		return { cont: null, idx: -1, fidx: -1 };
+	}
+
+	_filteredIndex(idx) {
+		let fidx = 0;
+		for (let i = 0; i < idx; i++) {
+			if (this._list[i].f) fidx++;
+		}
+		return fidx;
 	}
 
 	_atFIndex(fidx) {
@@ -364,15 +359,12 @@ class CollectionWrapper {
 	}
 
 	_onChange(_, item) {
-		let m = this._weakMap
-			? this._weakMap.get(item)
-			: item;
-
-		// Get current idx of the item.
-		let { cont, idx, fidx } = this._indexOf(m);
+		// Different source items can map to the same value.
+		let { cont, idx, fidx } = this._sourceIndexOf(item);
 		if (!cont) {
 			return;
 		}
+		let m = cont.m;
 
 		// Get filtered and new filter value
 		let f = true;
@@ -412,7 +404,7 @@ class CollectionWrapper {
 			this._list.splice(idx, 0, cont);
 			nfidx = this._filter
 				? nf
-					? this._fIndexOf(m).fidx
+					? this._filteredIndex(idx)
 					: fidx
 				: idx;
 		}
@@ -556,7 +548,7 @@ class CollectionWrapper {
 			if (!cont.f) {
 				return;
 			}
-			idx = this._fIndexOf(m).fidx;
+			idx = this._filteredIndex(idx);
 		}
 
 		this._len++;
@@ -568,14 +560,18 @@ class CollectionWrapper {
 			return;
 		}
 
-		let m = this._weakMap && this._compare
-			? this._weakMap.get(e.item)
-			: e.item;
-		let idx = this._compare
-			? this._binarySearch(m)
-			: e.idx;
+		let idx = e.idx;
+		if (this._compare) {
+			// Sort by mapped value, but identify the entry by its source item.
+			let m = this._weakMap ? this._weakMap.get(e.item) : e.item;
+			idx = sortedIndexOf(this._list, { m, i: e.item },
+				(a, b) => this._compare(a.m, b.m),
+				(a, b) => a.i === b.i || (Number.isNaN(a.i) && Number.isNaN(b.i))
+			);
+		}
 
 		let cont = this._list[idx];
+		if (!cont) return;
 
 		if (this._weakMap) {
 			this._weakMap.delete(e.item);
@@ -591,16 +587,12 @@ class CollectionWrapper {
 			if (!cont.f) {
 				return this._list.splice(idx, 1);
 			}
-			let r = this._fIndexOf(m);
-			if (!r.cont) {
-				return;
-			}
-			fidx = r.fidx;
+			fidx = this._filteredIndex(idx);
 		}
 
 		this._list.splice(idx, 1);
 		this._len--;
-		this._trySendRemove(m, fidx);
+		this._trySendRemove(cont.m, fidx);
 	}
 
 	_checkAutoDispose(dt) {
