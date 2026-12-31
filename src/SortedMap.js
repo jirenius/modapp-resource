@@ -1,4 +1,5 @@
 import { array } from 'modapp-utils';
+import { sortedIndexOf } from './utils.js';
 
 /**
  * A map is an ordered list for key-value items. The map also allows for value lookup
@@ -76,22 +77,9 @@ export default function(compare) {
 		if (value === undefined) {
 			return -1;
 		}
-		if (!compare) {
-			return list.indexOf(value);
-		}
-
-		var idx = array.binarySearch(list, value, compare);
-		if (idx < 0) return -1;
-		if (list[idx] === value) return idx;
-
-		// Binary search can land anywhere among items that compare equally.
-		for (let i = idx - 1; i >= 0 && compare(list[i], value) === 0; i--) {
-			if (list[i] === value) return i;
-		}
-		for (let i = idx + 1; i < list.length && compare(list[i], value) === 0; i++) {
-			if (list[i] === value) return i;
-		}
-		return -1;
+		return compare
+			? sortedIndexOf(list, value, compare)
+			: list.indexOf(value);
 	};
 
 	return list;
