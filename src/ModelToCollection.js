@@ -89,7 +89,8 @@ class ModelToCollection {
 	 * @returns {*} Item or undefined if idx is out of bounds.
 	 */
 	atIndex(idx) {
-		return idx < 0 || idx >= this._list.length ? undefined : this._list[idx];
+		const entry = this._list[idx];
+		return entry ? entry.value : undefined;
 	}
 
 	/**

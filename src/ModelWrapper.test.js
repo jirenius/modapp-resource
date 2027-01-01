@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Model from './Model.js';
 import ModelWrapper from './ModelWrapper.js';
-import eventBus from 'modapp-eventbus';
+import eventBus, { EventBus } from 'modapp-eventbus';
 
 describe("ModelWrapper", () => {
 	let items;
@@ -72,6 +72,39 @@ describe("ModelWrapper", () => {
 		}
 		// Validate we dont have any undisposed listeners
 		assert.deepStrictEqual(eventBus._evs, {});
+	});
+
+	describe("event options", () => {
+		it("uses the configured namespace on the default bus", t => {
+			wrapper = new ModelWrapper(model, { namespace: 'fruit' });
+			const onChange = t.mock.fn();
+			eventBus.on(wrapper, 'fruit.change', onChange);
+			model.set({ 10: items[50] });
+			t.mock.timers.runAll();
+			eventBus.off(wrapper, 'fruit.change', onChange);
+
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.deepStrictEqual(onChange.mock.calls[0].arguments[0], { 10: items[10] });
+		});
+
+		it("uses the configured bus for change events and listener registration", t => {
+			const bus = new EventBus();
+			wrapper = new ModelWrapper(model, { eventBus: bus });
+			const onChange = t.mock.fn();
+			const onBusChange = t.mock.fn();
+			bus.on(wrapper, 'modelWrapper.change', onBusChange);
+			wrapper.on('change', onChange);
+			model.set({ 10: items[50] });
+			t.mock.timers.runAll();
+			wrapper.off('change', onChange);
+			model.set({ 10: items[10] });
+			t.mock.timers.runAll();
+			bus.off(wrapper, 'modelWrapper.change', onBusChange);
+
+			assert.strictEqual(onBusChange.mock.callCount(), 2);
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.strictEqual(onChange.mock.calls[0].arguments[1], wrapper);
+		});
 	});
 
 	describe("props", () => {
@@ -394,6 +427,118 @@ describe("ModelWrapper", () => {
 				30: items[30].fruit,
 				50: undefined
 			});
+		});
+	});
+
+	describe("keyMap", () => {
+		it("removes the previous mapped key when a value is replaced", t => {
+			model = new Model({ data: { fruit: 'banana' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v });
+			attachRecorder();
+
+			model.set({ fruit: 'pear' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { pear: 'pear' });
+			assert.strictEqual(wrapper.banana, undefined);
+			assert.strictEqual(wrapper.pear, 'pear');
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', banana: 'banana', pear: undefined }]);
+		});
+
+		it("keeps a mapped key reassigned to another property in the same update", t => {
+			model = new Model({ data: { first: 'a', second: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+
+			model.set({ first: 'b', second: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: 'first', c: 'second' });
+		});
+
+		it("keeps a mapped key reassigned in an earlier update", t => {
+			model = new Model({ data: { first: 'a', second: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+
+			model.set({ first: 'b' });
+			t.mock.timers.runAll();
+			model.set({ second: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: 'first', c: 'second' });
+		});
+
+		it("preserves the displayed value when a different source leaves a shared key", t => {
+			model = new Model({ data: { 10: 'a', 20: 'b', 30: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+			model.set({ 10: 'b' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, { b: '10' });
+			attachRecorder();
+
+			model.set({ 30: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: '10', c: '30' });
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', c: undefined }]);
+		});
+
+		it("keeps visible keys when a hidden property changes its mapped key", t => {
+			model = new Model({ data: {
+				first: { key: 'a' },
+				second: { key: 'b' },
+				hidden: { key: 'a', hidden: true }
+			}});
+			wrapper = new ModelWrapper(model, {
+				keyMap: (k, v) => v.key,
+				filter: (k, v) => !v.hidden,
+				map: k => k
+			});
+			attachRecorder();
+
+			model.set({ hidden: { key: 'b', hidden: true }});
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { a: 'first', b: 'second' });
+			assert.deepStrictEqual(recordedEvents, []);
+		});
+
+		it("restores the remaining value when a shared mapped key is vacated", t => {
+			model = new Model({ data: { first: 'a', second: 'a' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+			attachRecorder();
+
+			model.set({ second: 'b' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { a: 'first', b: 'second' });
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', a: 'second', b: undefined }]);
+		});
+
+		it("does not restore deleted source properties when refreshing shared keys", () => {
+			const source = { first: 'a', second: 'a' };
+			wrapper = new ModelWrapper(source, { keyMap: (k, v) => v, map: k => k });
+
+			delete source.first;
+			source.second = 'b';
+			wrapper.refresh();
+			assert.deepStrictEqual(wrapper.props, { b: 'second' });
+
+			delete source.second;
+			wrapper.refresh('second');
+			assert.deepStrictEqual(wrapper.props, {});
+		});
+
+		it("clears the latest mapped key when a renamed nested model is removed", t => {
+			model = new Model({ data: { fruit: models[10] }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v.fruit });
+
+			models[10].set({ fruit: 'pear' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, { pear: models[10] });
+
+			model.set({ fruit: undefined });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, {});
 		});
 	});
 

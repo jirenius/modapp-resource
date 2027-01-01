@@ -134,25 +134,34 @@ class Collection {
 	}
 
 	/**
-	 * Move an item within the collection.
-	 * Invalid if the collection has a compare function.
-	 * @param {string} id Id of the item
-	 * @param {*} idx Index to move the item to
-	 * returns {number} Order index of the item before moving. -1 if the item id doesn't exist.
+	 * Move an item by ID in a collection without a compare function.
+	 * A change of position emits remove, add, then move with { item, oldIdx, idx }.
+	 * @param {string|number} id ID of the item.
+	 * @param {number} idx Final zero-based index, between 0 and length - 1.
+	 * @returns {number} Previous index, or -1 if the ID is missing.
 	 */
 	move(id, idx) {
-		if (this.compare) throw "Cannot use move in list with compare";
+		if (!this._idAttribute) {
+			throw new Error("No id attribute set.");
+		}
 
-		throw "Not implemented";
+		const oldIdx = this._map.move(id, idx);
+		if (oldIdx < 0 || oldIdx === idx) return oldIdx;
+
+		const item = this._map[idx];
+		this._eventBus.emit(this, this._namespace + '.remove', { item, idx: oldIdx });
+		this._eventBus.emit(this, this._namespace + '.add', { item, idx });
+		this._eventBus.emit(this, this._namespace + '.move', { item, oldIdx, idx });
+		return oldIdx;
 	}
 
 	/**
 	 * Retrieves the order index of an item.
-	 * @param {string|object} item Item or id of the item
-	 * @returns {number} Order index of the item. -1 if the item id doesn't exist.
+	 * @param {*} item Item to find. Strings are treated as IDs when an ID attribute is configured.
+	 * @returns {number} Index of the first match, or -1 if missing.
 	 */
 	indexOf(item) {
-		if (typeof item === 'string') {
+		if (this._idAttribute && typeof item === 'string') {
 			item = this._map.get(item);
 			if (!item) {
 				return -1;

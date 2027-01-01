@@ -35,10 +35,7 @@ class CollectionToModel {
 			eventBus: { type: 'object', default: eventBus, property: '_eventBus' }
 		});
 
-		// Bind callbacks
-		this._onAdd = this._onAddRemove.bind(this, true);
-		this._onRemove = this._onAddRemove.bind(this, false);
-
+		this._listeners = null;
 		this.setCollection(collection, true);
 	}
 
@@ -52,25 +49,25 @@ class CollectionToModel {
 
 	/**
 	 * Set wrapped collection.
-	 * @param {Collection|Array?} collection Collection to wrap.
+	 * @param {Collection|Array|null} collection Collection to wrap, or null to clear the model.
 	 * @param {boolean} noEvents If true, no events should be emitted.
 	 * @returns {this}
 	 */
 	setCollection(collection, noEvents) {
 		collection = collection || null;
 		if (this._collection === collection) {
-			return;
+			return this;
+		}
+
+		// Keep the current collection intact if a key or value callback throws.
+		let o = {};
+		for (let v of collection || []) {
+			let k = this._keyCallback(v);
+			o[k] = this._map(v);
 		}
 
 		this._setEventListeners(false);
 		this._collection = collection;
-
-		// Init props
-		let o = {};
-		for (let v of this._collection) {
-			let k = this._keyCallback(v);
-			o[k] = this._map(v);
-		}
 
 		let change = {};
 		for (let k in o) {
@@ -134,16 +131,23 @@ class CollectionToModel {
 		}
 
 		if (on) {
-			this._collection.on('add', this._onAdd);
-			this._collection.on('remove', this._onRemove);
-		} else {
-			this._collection.off('add', this._onAdd);
-			this._collection.off('remove', this._onRemove);
+			const listeners = {
+				add: e => this._onAddRemove(listeners, true, e),
+				remove: e => this._onAddRemove(listeners, false, e)
+			};
+			this._listeners = listeners;
+			this._collection.on('add', listeners.add);
+			this._collection.on('remove', listeners.remove);
+		} else if (this._listeners) {
+			this._collection.off('add', this._listeners.add);
+			this._collection.off('remove', this._listeners.remove);
+			this._listeners = null;
 		}
 	}
 
-	_onAddRemove(isAdd, e) {
-		if (!this._collection) {
+	_onAddRemove(listeners, isAdd, e) {
+		// The event bus may still deliver callbacks queued before detachment.
+		if (listeners !== this._listeners) {
 			return;
 		}
 

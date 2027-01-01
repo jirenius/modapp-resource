@@ -5,20 +5,20 @@ import { array } from 'modapp-utils';
  * @param {Array} list Sorted items.
  * @param {*} item Item to find.
  * @param {function} compare Sort comparator.
- * @param {function} [equals] Equality check. Defaults to strict equality.
+ * @param {function} [equals] Receives the candidate, target, and candidate index. Defaults to strict equality.
  * @returns {number} Index of the matching item, or -1 if missing.
  */
 export function sortedIndexOf(list, item, compare, equals = (a, b) => a === b) {
 	let idx = array.binarySearch(list, item, compare);
 	if (idx < 0) return -1;
-	if (equals(list[idx], item)) return idx;
+	if (equals(list[idx], item, idx)) return idx;
 
 	// Binary search can land anywhere among items that compare equally.
 	for (let i = idx - 1; i >= 0 && compare(list[i], item) === 0; i--) {
-		if (equals(list[i], item)) return i;
+		if (equals(list[i], item, i)) return i;
 	}
 	for (let i = idx + 1; i < list.length && compare(list[i], item) === 0; i++) {
-		if (equals(list[i], item)) return i;
+		if (equals(list[i], item, i)) return i;
 	}
 	return -1;
 }

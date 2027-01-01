@@ -53,6 +53,28 @@ describe("ModelToCollection", () => {
 		}
 	});
 
+	describe("atIndex", () => {
+		it("returns the original items in filtered and sorted order", () => {
+			collection = new ModelToCollection(nestedModel, {
+				compare: (a, b) => a.value.fruit.localeCompare(b.value.fruit),
+				filter: (k, v) => !v.hidden
+			});
+			assert.strictEqual(collection.atIndex(0), models[40]);
+			assert.strictEqual(collection.atIndex(1), models[20]);
+			assert.strictEqual(collection.indexOf(collection.atIndex(1)), 1);
+		});
+
+		it("preserves falsy values and returns undefined for missing indices", () => {
+			collection = new ModelToCollection({ a: 0, b: false, c: null, d: '' });
+			assert.strictEqual(collection.atIndex(0), 0);
+			assert.strictEqual(collection.atIndex(1), false);
+			assert.strictEqual(collection.atIndex(2), null);
+			assert.strictEqual(collection.atIndex(3), '');
+			assert.strictEqual(collection.atIndex(-1), undefined);
+			assert.strictEqual(collection.atIndex(collection.length), undefined);
+		});
+	});
+
 	describe("toArray", () => {
 		it("returns array of collection items in correct order", () => {
 			collection = new ModelToCollection(model);

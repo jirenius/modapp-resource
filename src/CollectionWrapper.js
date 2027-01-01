@@ -152,7 +152,7 @@ class CollectionWrapper {
 
 	setCollection(collection) {
 		collection = collection || null;
-		if (this._collection === collection) {
+		if (this._disposed || this._collection === collection) {
 			return;
 		}
 
@@ -181,6 +181,7 @@ class CollectionWrapper {
 	 * @param {Event~eventCallback} handler A function to execute when the event is emitted.
 	 */
 	on(events, handler) {
+		if (this._disposed) return;
 		this._checkAutoDispose(1);
 		this._eventBus.on(this, events, handler, this._namespace);
 	}
@@ -290,7 +291,9 @@ class CollectionWrapper {
 		return fidx;
 	}
 
-	_atFIndex(fidx) {
+	_atFIndex(fidx, skipIdx = Infinity) {
+		// During a move the list already contains the item awaiting its add event.
+		if (fidx >= skipIdx) fidx++;
 		if (this._filter) {
 			// Find the fidx:th item
 			for (let c of this._list) {
@@ -359,6 +362,8 @@ class CollectionWrapper {
 	}
 
 	_onChange(_, item) {
+		if (this._disposed) return;
+
 		// Different source items can map to the same value.
 		let { cont, idx, fidx } = this._sourceIndexOf(item);
 		if (!cont) {
@@ -417,7 +422,7 @@ class CollectionWrapper {
 		// Remove unless it was previously hidden
 		if (f) {
 			this._len--;
-			this._trySendRemove(m, fidx);
+			this._trySendRemove(m, fidx, nf ? nfidx : undefined);
 		}
 
 		// Add unless it is now hidden
@@ -464,7 +469,7 @@ class CollectionWrapper {
 		}
 	}
 
-	_trySendRemove(m, i) {
+	_trySendRemove(m, i, pendingAddIdx) {
 		let l = this._len;
 		let cur_s = this._beginIdx(l);
 		let pre_s = this._beginIdx(l + 1);
@@ -478,11 +483,11 @@ class CollectionWrapper {
 
 		if (cur_e < pre_e) {
 			if (i >= pre_e) {
-				this._sendRemove(this._atFIndex(pre_e - 1), pre_e - pre_s - 1);
+				this._sendRemove(this._atFIndex(pre_e - 1, pendingAddIdx), pre_e - pre_s - 1);
 			}
 		} else {
 			if (i < pre_e) {
-				this._sendAdd(this._atFIndex(pre_e - 1), pre_e - pre_s);
+				this._sendAdd(this._atFIndex(pre_e - 1, pendingAddIdx), pre_e - pre_s);
 			}
 		}
 
@@ -492,11 +497,11 @@ class CollectionWrapper {
 
 		if (cur_s < pre_s) {
 			if (i > cur_s) {
-				this._sendAdd(this._atFIndex(cur_s), 0);
+				this._sendAdd(this._atFIndex(cur_s, pendingAddIdx), 0);
 			}
 		} else {
 			if (i < cur_s) {
-				this._sendRemove(this._atFIndex(cur_s - 1), 0);
+				this._sendRemove(this._atFIndex(cur_s - 1, pendingAddIdx), 0);
 			}
 		}
 	}
@@ -568,6 +573,8 @@ class CollectionWrapper {
 				(a, b) => this._compare(a.m, b.m),
 				(a, b) => a.i === b.i || (Number.isNaN(a.i) && Number.isNaN(b.i))
 			);
+			// A sort value may have changed since this removal was queued.
+			if (idx < 0) idx = this._sourceIndexOf(e.item).idx;
 		}
 
 		let cont = this._list[idx];
@@ -597,16 +604,16 @@ class CollectionWrapper {
 
 	_checkAutoDispose(dt) {
 		let ms = this._autoDispose;
-		if (ms === null) {
+		if (this._disposed || ms === null) {
 			return;
 		}
 		this._onCount += dt;
 		if (this._onCount > 0) {
-			if (this._timeout) {
+			if (this._timeout !== null) {
 				clearTimeout(this._timeout);
 				this._timeout = null;
 			}
-		} else {
+		} else if (this._timeout === null) {
 			this._timeout = setTimeout(() => this.dispose(), ms);
 		}
 	}
@@ -614,6 +621,12 @@ class CollectionWrapper {
 	dispose() {
 		if (this._disposed) {
 			return;
+		}
+		this._disposed = true;
+
+		if (this._timeout !== null) {
+			clearTimeout(this._timeout);
+			this._timeout = null;
 		}
 
 		if (this._listen) {
@@ -628,7 +641,6 @@ class CollectionWrapper {
 		this._setEventListeners(false);
 		delete this._collection;
 		delete this._weakMap;
-		this.disposed = false;
 	}
 
 	[Symbol.iterator]() {

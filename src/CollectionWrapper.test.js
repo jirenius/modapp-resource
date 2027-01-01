@@ -75,6 +75,49 @@ describe("CollectionWrapper", () => {
 		assert.deepStrictEqual(Object.keys(eventBus._evs), []);
 	});
 
+	describe("dispose", () => {
+		it("ignores collection events queued before disposal", t => {
+			wrapper = new CollectionWrapper(collection);
+			attachRecorder();
+			const before = wrapper.toArray();
+			collection.remove(20);
+			collection.add(items[50]);
+			wrapper.dispose();
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.toArray(), before);
+			assertEvents([]);
+		});
+
+		it("ignores queued item changes and detaches listeners only once", t => {
+			wrapper = new CollectionWrapper(collection, { filter: m => m.fruit !== 'kiwi' });
+			attachRecorder();
+			const item = collection.get(10);
+			const off = t.mock.method(item, 'off');
+			item.set({ fruit: 'kiwi' });
+			wrapper.dispose();
+			wrapper.dispose();
+			t.mock.timers.runAll();
+
+			assert.strictEqual(wrapper.length, 4);
+			assert.strictEqual(wrapper.atIndex(0), item);
+			assert.strictEqual(off.mock.callCount(), 1);
+			assertEvents([]);
+		});
+
+		it("cancels pending automatic disposal and stays detached", t => {
+			wrapper = new CollectionWrapper(collection, { autoDispose: 100 });
+			const dispose = t.mock.method(wrapper, 'dispose');
+			wrapper.dispose();
+			wrapper.setCollection(new Collection({ data: [ items[50] ] }));
+			t.mock.timers.runAll();
+
+			assert.strictEqual(dispose.mock.callCount(), 1);
+			assert.strictEqual(wrapper.getCollection(), undefined);
+			assert.strictEqual(wrapper.length, 4);
+		});
+	});
+
 	describe("map", () => {
 		it("returns mapped underlying collection without filter", () => {
 			wrapper = new CollectionWrapper(collection);
@@ -261,6 +304,20 @@ describe("CollectionWrapper", () => {
 			assertEvents([]);
 		});
 
+		it("removes a model whose sort value changes before the remove event is delivered", t => {
+			wrapper = new CollectionWrapper(collection, {
+				compare: (a, b) => a.fruit.localeCompare(b.fruit)
+			});
+			attachRecorder();
+			const item = collection.get(40);
+			collection.remove(40);
+			item.set({ fruit: 'plum' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.map(m => m.id), [ 10, 30, 20 ]);
+			assertEvents([{ event: 'remove', item, idx: 0 }]);
+		});
+
 		it("moves model from sorted collection on model change affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
@@ -419,6 +476,19 @@ describe("CollectionWrapper", () => {
 			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'BANANA', 'PINEAPPLE', 'ORANGE', 'APPLE' ]);
 		});
 
+		it("emits the original mapped object on removal without sorting or filtering", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => ({ name: m.fruit })
+			});
+			const mapped = wrapper.atIndex(2);
+			attachRecorder();
+			collection.remove(30);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.name), [ 'banana', 'pineapple', 'apple' ]);
+			assertEvents([{ event: "remove", idx: 2 }]);
+			assert.strictEqual(recordedEvents[0].item, mapped);
+		});
+
 		it("removes the mapped value at its filtered index without sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => m.fruit,
@@ -465,6 +535,39 @@ describe("CollectionWrapper", () => {
 			assertEvents([
 				{ event: 'remove', idx: 1, item: 6 },
 				{ event: 'add', idx: 2, item: 12 }
+			]);
+		});
+
+		it("reports the new filtered index when a mapped value moves toward the start", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit,
+				compare: (a, b) => a.localeCompare(b),
+				filter: m => m.id !== 40
+			});
+			attachRecorder();
+			collection.get(20).set({ fruit: 'kiwi' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana', 'kiwi', 'orange' ]);
+			assertEvents([
+				{ event: 'remove', idx: 2, item: 'pineapple' },
+				{ event: 'add', idx: 1, item: 'kiwi' }
+			]);
+		});
+
+		it("reports the new last item when a mapped value moves out of a filtered slice", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit,
+				compare: (a, b) => a.localeCompare(b),
+				filter: m => m.id !== 30,
+				begin: -1
+			});
+			attachRecorder();
+			collection.get(20).set({ fruit: 'apricot' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana' ]);
+			assertEvents([
+				{ event: 'remove', idx: 0, item: 'pineapple' },
+				{ event: 'add', idx: 0, item: 'banana' }
 			]);
 		});
 
