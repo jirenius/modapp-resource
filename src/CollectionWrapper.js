@@ -573,6 +573,8 @@ class CollectionWrapper {
 				(a, b) => this._compare(a.m, b.m),
 				(a, b) => a.i === b.i || (Number.isNaN(a.i) && Number.isNaN(b.i))
 			);
+			// A sort value may have changed since this removal was queued.
+			if (idx < 0) idx = this._sourceIndexOf(e.item).idx;
 		}
 
 		let cont = this._list[idx];

@@ -304,6 +304,20 @@ describe("CollectionWrapper", () => {
 			assertEvents([]);
 		});
 
+		it("removes a model whose sort value changes before the remove event is delivered", t => {
+			wrapper = new CollectionWrapper(collection, {
+				compare: (a, b) => a.fruit.localeCompare(b.fruit)
+			});
+			attachRecorder();
+			const item = collection.get(40);
+			collection.remove(40);
+			item.set({ fruit: 'plum' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.map(m => m.id), [ 10, 30, 20 ]);
+			assertEvents([{ event: 'remove', item, idx: 0 }]);
+		});
+
 		it("moves model from sorted collection on model change affecting sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				compare: (a, b) => a.fruit.localeCompare(b.fruit)
