@@ -152,7 +152,7 @@ class CollectionWrapper {
 
 	setCollection(collection) {
 		collection = collection || null;
-		if (this._collection === collection) {
+		if (this._disposed || this._collection === collection) {
 			return;
 		}
 
@@ -181,6 +181,7 @@ class CollectionWrapper {
 	 * @param {Event~eventCallback} handler A function to execute when the event is emitted.
 	 */
 	on(events, handler) {
+		if (this._disposed) return;
 		this._checkAutoDispose(1);
 		this._eventBus.on(this, events, handler, this._namespace);
 	}
@@ -361,6 +362,8 @@ class CollectionWrapper {
 	}
 
 	_onChange(_, item) {
+		if (this._disposed) return;
+
 		// Different source items can map to the same value.
 		let { cont, idx, fidx } = this._sourceIndexOf(item);
 		if (!cont) {
@@ -599,16 +602,16 @@ class CollectionWrapper {
 
 	_checkAutoDispose(dt) {
 		let ms = this._autoDispose;
-		if (ms === null) {
+		if (this._disposed || ms === null) {
 			return;
 		}
 		this._onCount += dt;
 		if (this._onCount > 0) {
-			if (this._timeout) {
+			if (this._timeout !== null) {
 				clearTimeout(this._timeout);
 				this._timeout = null;
 			}
-		} else {
+		} else if (this._timeout === null) {
 			this._timeout = setTimeout(() => this.dispose(), ms);
 		}
 	}
@@ -616,6 +619,12 @@ class CollectionWrapper {
 	dispose() {
 		if (this._disposed) {
 			return;
+		}
+		this._disposed = true;
+
+		if (this._timeout !== null) {
+			clearTimeout(this._timeout);
+			this._timeout = null;
 		}
 
 		if (this._listen) {
@@ -630,7 +639,6 @@ class CollectionWrapper {
 		this._setEventListeners(false);
 		delete this._collection;
 		delete this._weakMap;
-		this.disposed = false;
 	}
 
 	[Symbol.iterator]() {

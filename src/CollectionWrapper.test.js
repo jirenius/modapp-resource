@@ -75,6 +75,49 @@ describe("CollectionWrapper", () => {
 		assert.deepStrictEqual(Object.keys(eventBus._evs), []);
 	});
 
+	describe("dispose", () => {
+		it("ignores collection events queued before disposal", t => {
+			wrapper = new CollectionWrapper(collection);
+			attachRecorder();
+			const before = wrapper.toArray();
+			collection.remove(20);
+			collection.add(items[50]);
+			wrapper.dispose();
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.toArray(), before);
+			assertEvents([]);
+		});
+
+		it("ignores queued item changes and detaches listeners only once", t => {
+			wrapper = new CollectionWrapper(collection, { filter: m => m.fruit !== 'kiwi' });
+			attachRecorder();
+			const item = collection.get(10);
+			const off = t.mock.method(item, 'off');
+			item.set({ fruit: 'kiwi' });
+			wrapper.dispose();
+			wrapper.dispose();
+			t.mock.timers.runAll();
+
+			assert.strictEqual(wrapper.length, 4);
+			assert.strictEqual(wrapper.atIndex(0), item);
+			assert.strictEqual(off.mock.callCount(), 1);
+			assertEvents([]);
+		});
+
+		it("cancels pending automatic disposal and stays detached", t => {
+			wrapper = new CollectionWrapper(collection, { autoDispose: 100 });
+			const dispose = t.mock.method(wrapper, 'dispose');
+			wrapper.dispose();
+			wrapper.setCollection(new Collection({ data: [ items[50] ] }));
+			t.mock.timers.runAll();
+
+			assert.strictEqual(dispose.mock.callCount(), 1);
+			assert.strictEqual(wrapper.getCollection(), undefined);
+			assert.strictEqual(wrapper.length, 4);
+		});
+	});
+
 	describe("map", () => {
 		it("returns mapped underlying collection without filter", () => {
 			wrapper = new CollectionWrapper(collection);
