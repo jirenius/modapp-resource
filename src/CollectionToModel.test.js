@@ -60,6 +60,65 @@ describe("CollectionToModel", () => {
 		});
 	});
 
+	describe("setCollection(null)", () => {
+		it("clears mapped properties and reports their previous values once", t => {
+			wrapper = new CollectionToModel(collection, item => item.id, { map: item => item.fruit });
+			const onChange = t.mock.fn();
+			wrapper.on('change', onChange);
+
+			assert.strictEqual(wrapper.setCollection(null), wrapper);
+			assert.strictEqual(wrapper.getCollection(), null);
+			assert.deepStrictEqual(wrapper.props, {});
+			assert.strictEqual(Object.hasOwn(wrapper, 10), false);
+			assert.strictEqual(wrapper.setCollection(null), wrapper);
+			t.mock.timers.runAll();
+
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.deepStrictEqual(onChange.mock.calls[0].arguments[0], {
+				10: 'banana', 20: 'pineapple', 30: 'orange', 40: 'apple'
+			});
+			wrapper.off('change', onChange);
+		});
+
+		it("keeps the previous collection usable after a failed replacement", t => {
+			wrapper = new CollectionToModel(collection, item => {
+				if (!item.fruit) throw new Error("Missing fruit");
+				return item.id;
+			});
+			const invalid = new Collection({ data: [{ id: 50 }] });
+			assert.throws(() => wrapper.setCollection(invalid), /Missing fruit/);
+			assert.strictEqual(wrapper.getCollection(), collection);
+			collection.remove(10);
+			t.mock.timers.runAll();
+			assert.strictEqual(wrapper[10], undefined);
+
+			wrapper.setCollection(null);
+			assert.strictEqual(wrapper.getCollection(), null);
+			assert.deepStrictEqual(wrapper.props, {});
+		});
+
+		it("can clear silently and ignore pending changes from a detached collection", t => {
+			wrapper = new CollectionToModel(collection, item => item.id);
+			const onChange = t.mock.fn();
+			wrapper.on('change', onChange);
+			collection.remove(10);
+			collection.add({ id: 50, fruit: 'kiwi' });
+			wrapper.setCollection(null, true);
+			const next = new Collection({ data: [ items[10] ] });
+			wrapper.setCollection(next, true);
+			collection.add({ id: 60, fruit: 'pear' });
+			t.mock.timers.runAll();
+
+			assert.strictEqual(onChange.mock.callCount(), 0);
+			assert.deepStrictEqual(wrapper.props, { 10: items[10] });
+			next.add(items[20]);
+			t.mock.timers.runAll();
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.strictEqual(wrapper[20], items[20]);
+			wrapper.off('change', onChange);
+		});
+	});
+
 	describe("on", () => {
 		it("triggers change event on add", t => {
 			wrapper = new CollectionToModel(collection, item => item.id);
