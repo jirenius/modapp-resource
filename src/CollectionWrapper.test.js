@@ -481,6 +481,39 @@ describe("CollectionWrapper", () => {
 			]);
 		});
 
+		it("reports the new filtered index when a mapped value moves toward the start", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit,
+				compare: (a, b) => a.localeCompare(b),
+				filter: m => m.id !== 40
+			});
+			attachRecorder();
+			collection.get(20).set({ fruit: 'kiwi' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana', 'kiwi', 'orange' ]);
+			assertEvents([
+				{ event: 'remove', idx: 2, item: 'pineapple' },
+				{ event: 'add', idx: 1, item: 'kiwi' }
+			]);
+		});
+
+		it("reports the new last item when a mapped value moves out of a filtered slice", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => m.fruit,
+				compare: (a, b) => a.localeCompare(b),
+				filter: m => m.id !== 30,
+				begin: -1
+			});
+			attachRecorder();
+			collection.get(20).set({ fruit: 'apricot' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.toArray(), [ 'banana' ]);
+			assertEvents([
+				{ event: 'remove', idx: 0, item: 'pineapple' },
+				{ event: 'add', idx: 0, item: 'banana' }
+			]);
+		});
+
 		it("replaces mapped value on model change", t => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => m.fruit

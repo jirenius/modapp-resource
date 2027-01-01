@@ -290,7 +290,9 @@ class CollectionWrapper {
 		return fidx;
 	}
 
-	_atFIndex(fidx) {
+	_atFIndex(fidx, skipIdx = Infinity) {
+		// During a move the list already contains the item awaiting its add event.
+		if (fidx >= skipIdx) fidx++;
 		if (this._filter) {
 			// Find the fidx:th item
 			for (let c of this._list) {
@@ -417,7 +419,7 @@ class CollectionWrapper {
 		// Remove unless it was previously hidden
 		if (f) {
 			this._len--;
-			this._trySendRemove(m, fidx);
+			this._trySendRemove(m, fidx, nf ? nfidx : undefined);
 		}
 
 		// Add unless it is now hidden
@@ -464,7 +466,7 @@ class CollectionWrapper {
 		}
 	}
 
-	_trySendRemove(m, i) {
+	_trySendRemove(m, i, pendingAddIdx) {
 		let l = this._len;
 		let cur_s = this._beginIdx(l);
 		let pre_s = this._beginIdx(l + 1);
@@ -478,11 +480,11 @@ class CollectionWrapper {
 
 		if (cur_e < pre_e) {
 			if (i >= pre_e) {
-				this._sendRemove(this._atFIndex(pre_e - 1), pre_e - pre_s - 1);
+				this._sendRemove(this._atFIndex(pre_e - 1, pendingAddIdx), pre_e - pre_s - 1);
 			}
 		} else {
 			if (i < pre_e) {
-				this._sendAdd(this._atFIndex(pre_e - 1), pre_e - pre_s);
+				this._sendAdd(this._atFIndex(pre_e - 1, pendingAddIdx), pre_e - pre_s);
 			}
 		}
 
@@ -492,11 +494,11 @@ class CollectionWrapper {
 
 		if (cur_s < pre_s) {
 			if (i > cur_s) {
-				this._sendAdd(this._atFIndex(cur_s), 0);
+				this._sendAdd(this._atFIndex(cur_s, pendingAddIdx), 0);
 			}
 		} else {
 			if (i < cur_s) {
-				this._sendRemove(this._atFIndex(cur_s - 1), 0);
+				this._sendRemove(this._atFIndex(cur_s - 1, pendingAddIdx), 0);
 			}
 		}
 	}
