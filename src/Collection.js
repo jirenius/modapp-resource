@@ -148,11 +148,11 @@ class Collection {
 
 	/**
 	 * Retrieves the order index of an item.
-	 * @param {string|object} item Item or id of the item
-	 * @returns {number} Order index of the item. -1 if the item id doesn't exist.
+	 * @param {*} item Item to find. Strings are treated as IDs when an ID attribute is configured.
+	 * @returns {number} Index of the first match, or -1 if missing.
 	 */
 	indexOf(item) {
-		if (typeof item === 'string') {
+		if (this._idAttribute && typeof item === 'string') {
 			item = this._map.get(item);
 			if (!item) {
 				return -1;
