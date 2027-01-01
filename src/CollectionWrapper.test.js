@@ -419,6 +419,19 @@ describe("CollectionWrapper", () => {
 			assert.deepStrictEqual(wrapper.map(m => m.fruit), [ 'BANANA', 'PINEAPPLE', 'ORANGE', 'APPLE' ]);
 		});
 
+		it("emits the original mapped object on removal without sorting or filtering", t => {
+			wrapper = new CollectionWrapper(collection, {
+				map: m => ({ name: m.fruit })
+			});
+			const mapped = wrapper.atIndex(2);
+			attachRecorder();
+			collection.remove(30);
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.map(m => m.name), [ 'banana', 'pineapple', 'apple' ]);
+			assertEvents([{ event: "remove", idx: 2 }]);
+			assert.strictEqual(recordedEvents[0].item, mapped);
+		});
+
 		it("removes the mapped value at its filtered index without sorting", t => {
 			wrapper = new CollectionWrapper(collection, {
 				map: m => m.fruit,

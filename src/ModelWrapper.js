@@ -106,23 +106,26 @@ class ModelWrapper extends Model {
 
 		let p = getProps(this._model);
 		let o = {};
+		// Track removals by source key, which can differ from the exposed key.
+		let previous = this._items || this._props;
 		if (key) {
-			if (!p.hasOwnProperty(key)) {
-				return;
+			if (Object.prototype.hasOwnProperty.call(p, key)) {
+				this._prep(o, key, p[key]);
+			} else if (Object.prototype.hasOwnProperty.call(previous, key)) {
+				this._prep(o, key);
 			}
-			this._prep(o, key, p[key]);
 		} else {
 			for (let k in p) {
 				let v = p[k];
 				this._prep(o, k, v);
 			}
-			for (let k in this._props) {
-				if (!p.hasOwnProperty(k)) {
+			for (let k in previous) {
+				if (!Object.prototype.hasOwnProperty.call(p, k)) {
 					this._prep(o, k);
 				}
 			}
 		}
-		super.set(o);
+		this._applyChanges(o);
 	}
 
 	_listen(on) {
@@ -152,24 +155,39 @@ class ModelWrapper extends Model {
 					: this._map(k, v);
 			}
 			o[mk] = mv;
+		} else if (this._keyMap) {
+			// A filtered item does not own its mapped key.
+			mk = null;
 		} else {
-			// Ensure we don't overwrite a new value
-			if (mk !== null && !o.hasOwnProperty(mk)) {
-				o[mk] = undefined;
-			}
+			o[k] = undefined;
 		}
 
-		c = this._upsertItem(c, k, v, mk, mv);
-		if (c) {
-			// Check if value existed, but with a different mapped key
-			if (c.mkey !== mk) {
-				if (!o.hasOwnProperty(c.mkey)) {
-					o[c.mkey] = undefined;
+		// Clear the old key before replacing the item, unless this update reused it.
+		if (c && c.mkey && c.mkey !== mk && !Object.prototype.hasOwnProperty.call(o, c.mkey)) {
+			o[c.mkey] = undefined;
+		}
+		this._upsertItem(c, k, v, mk, mv);
+		return o;
+	}
+
+	_applyChanges(o) {
+		if (this._keyMap) {
+			// Resolve shared keys after all replacements in the batch are known.
+			const removed = new Set(Object.keys(o).filter(k => o[k] === undefined));
+			if (removed.size) {
+				for (let k in this._items) {
+					const c = this._items[k];
+					if (!removed.has(c.mkey)) continue;
+					o[c.mkey] = c.mvalue;
+					// Prefer the displayed value if a remaining item still supplies it.
+					if (c.mvalue === this._props[c.mkey]) {
+						removed.delete(c.mkey);
+						if (!removed.size) break;
+					}
 				}
-				c.mkey = mk;
 			}
 		}
-		return o;
+		super.set(o);
 	}
 
 	_upsertItem(c, k, v, mk, mv) {
@@ -178,14 +196,16 @@ class ModelWrapper extends Model {
 		// Check if item already exists.
 		if (c) {
 			if (c.value === v) {
-				return c;
+				c.mkey = mk;
+				if (!this._dispose) c.mvalue = mv;
+				return;
 			}
 			// Unlisten to old value
 			this._removeItem(c.key);
 		}
 
 		if (typeof v == 'undefined') {
-			return c;
+			return;
 		}
 
 		c = { key: k, value: v, mkey: mk, mvalue: mv };
@@ -202,7 +222,6 @@ class ModelWrapper extends Model {
 			v.on('change', c.cb);
 		}
 		this._items[k] = c;
-		return c;
 	}
 
 	_removeItem(k) {
@@ -229,7 +248,7 @@ class ModelWrapper extends Model {
 			this._prep(o, k, v);
 		}
 
-		super.set(o);
+		this._applyChanges(o);
 	}
 
 	_onItemChange(c) {
@@ -237,7 +256,7 @@ class ModelWrapper extends Model {
 		// Ensure the item is still the same
 		if (!p || p[c.key] !== c.value) return;
 
-		super.set(this._prep({}, c.key, c.value));
+		this._applyChanges(this._prep({}, c.key, c.value));
 	}
 
 	_removeItems() {

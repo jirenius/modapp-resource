@@ -397,6 +397,118 @@ describe("ModelWrapper", () => {
 		});
 	});
 
+	describe("keyMap", () => {
+		it("removes the previous mapped key when a value is replaced", t => {
+			model = new Model({ data: { fruit: 'banana' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v });
+			attachRecorder();
+
+			model.set({ fruit: 'pear' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { pear: 'pear' });
+			assert.strictEqual(wrapper.banana, undefined);
+			assert.strictEqual(wrapper.pear, 'pear');
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', banana: 'banana', pear: undefined }]);
+		});
+
+		it("keeps a mapped key reassigned to another property in the same update", t => {
+			model = new Model({ data: { first: 'a', second: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+
+			model.set({ first: 'b', second: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: 'first', c: 'second' });
+		});
+
+		it("keeps a mapped key reassigned in an earlier update", t => {
+			model = new Model({ data: { first: 'a', second: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+
+			model.set({ first: 'b' });
+			t.mock.timers.runAll();
+			model.set({ second: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: 'first', c: 'second' });
+		});
+
+		it("preserves the displayed value when a different source leaves a shared key", t => {
+			model = new Model({ data: { 10: 'a', 20: 'b', 30: 'b' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+			model.set({ 10: 'b' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, { b: '10' });
+			attachRecorder();
+
+			model.set({ 30: 'c' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { b: '10', c: '30' });
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', c: undefined }]);
+		});
+
+		it("keeps visible keys when a hidden property changes its mapped key", t => {
+			model = new Model({ data: {
+				first: { key: 'a' },
+				second: { key: 'b' },
+				hidden: { key: 'a', hidden: true }
+			}});
+			wrapper = new ModelWrapper(model, {
+				keyMap: (k, v) => v.key,
+				filter: (k, v) => !v.hidden,
+				map: k => k
+			});
+			attachRecorder();
+
+			model.set({ hidden: { key: 'b', hidden: true }});
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { a: 'first', b: 'second' });
+			assert.deepStrictEqual(recordedEvents, []);
+		});
+
+		it("restores the remaining value when a shared mapped key is vacated", t => {
+			model = new Model({ data: { first: 'a', second: 'a' }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v, map: k => k });
+			attachRecorder();
+
+			model.set({ second: 'b' });
+			t.mock.timers.runAll();
+
+			assert.deepStrictEqual(wrapper.props, { a: 'first', b: 'second' });
+			assert.deepStrictEqual(recordedEvents, [{ event: 'change', a: 'second', b: undefined }]);
+		});
+
+		it("does not restore deleted source properties when refreshing shared keys", () => {
+			const source = { first: 'a', second: 'a' };
+			wrapper = new ModelWrapper(source, { keyMap: (k, v) => v, map: k => k });
+
+			delete source.first;
+			source.second = 'b';
+			wrapper.refresh();
+			assert.deepStrictEqual(wrapper.props, { b: 'second' });
+
+			delete source.second;
+			wrapper.refresh('second');
+			assert.deepStrictEqual(wrapper.props, {});
+		});
+
+		it("clears the latest mapped key when a renamed nested model is removed", t => {
+			model = new Model({ data: { fruit: models[10] }});
+			wrapper = new ModelWrapper(model, { keyMap: (k, v) => v.fruit });
+
+			models[10].set({ fruit: 'pear' });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, { pear: models[10] });
+
+			model.set({ fruit: undefined });
+			t.mock.timers.runAll();
+			assert.deepStrictEqual(wrapper.props, {});
+		});
+	});
+
 	describe("set nested model", () => {
 		it("emits no change event", t => {
 			wrapper = new ModelWrapper(nestedModel);
