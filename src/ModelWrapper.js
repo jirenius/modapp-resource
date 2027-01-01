@@ -1,4 +1,3 @@
-import eventBus from 'modapp-eventbus';
 import Model from './Model.js';
 import { getProps } from './utils.js';
 
@@ -22,7 +21,7 @@ class ModelWrapper extends Model {
 	 * @param {module:modapp~EventBus} [opt.eventBus] Event bus.
 	 */
 	constructor(model, opt = {}) {
-		super(Object.assign({ namespace: 'modelWrapper', eventBus: eventBus }));
+		super({ namespace: opt.namespace || 'modelWrapper', eventBus: opt.eventBus });
 
 		this._map = opt.map || null;
 		this._keyMap = opt.keyMap || null;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Model from './Model.js';
 import ModelWrapper from './ModelWrapper.js';
-import eventBus from 'modapp-eventbus';
+import eventBus, { EventBus } from 'modapp-eventbus';
 
 describe("ModelWrapper", () => {
 	let items;
@@ -72,6 +72,39 @@ describe("ModelWrapper", () => {
 		}
 		// Validate we dont have any undisposed listeners
 		assert.deepStrictEqual(eventBus._evs, {});
+	});
+
+	describe("event options", () => {
+		it("uses the configured namespace on the default bus", t => {
+			wrapper = new ModelWrapper(model, { namespace: 'fruit' });
+			const onChange = t.mock.fn();
+			eventBus.on(wrapper, 'fruit.change', onChange);
+			model.set({ 10: items[50] });
+			t.mock.timers.runAll();
+			eventBus.off(wrapper, 'fruit.change', onChange);
+
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.deepStrictEqual(onChange.mock.calls[0].arguments[0], { 10: items[10] });
+		});
+
+		it("uses the configured bus for change events and listener registration", t => {
+			const bus = new EventBus();
+			wrapper = new ModelWrapper(model, { eventBus: bus });
+			const onChange = t.mock.fn();
+			const onBusChange = t.mock.fn();
+			bus.on(wrapper, 'modelWrapper.change', onBusChange);
+			wrapper.on('change', onChange);
+			model.set({ 10: items[50] });
+			t.mock.timers.runAll();
+			wrapper.off('change', onChange);
+			model.set({ 10: items[10] });
+			t.mock.timers.runAll();
+			bus.off(wrapper, 'modelWrapper.change', onBusChange);
+
+			assert.strictEqual(onBusChange.mock.callCount(), 2);
+			assert.strictEqual(onChange.mock.callCount(), 1);
+			assert.strictEqual(onChange.mock.calls[0].arguments[1], wrapper);
+		});
 	});
 
 	describe("props", () => {
