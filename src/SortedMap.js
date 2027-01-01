@@ -1,6 +1,10 @@
 import { array } from 'modapp-utils';
 import { sortedIndexOf } from './utils.js';
 
+function propertyKey(key) {
+	return typeof key === 'symbol' ? key : String(key);
+}
+
 /**
  * A map is an ordered list for key-value items. The map also allows for value lookup
  * by key name through the get() method.
@@ -12,7 +16,9 @@ export default function(compare) {
 	/** @lends module:class/SortedMap.prototype */
 	var list = [];
 
-	var map = {};
+	var map = Object.create(null);
+	// Keep keys in list order so identical values can be removed independently.
+	var keys = [];
 
 	/**
 	 * Adds a value to the map
@@ -22,9 +28,8 @@ export default function(compare) {
 	 * @returns {number} Index of insert position
 	 */
 	list.add = function(key, value, idx) {
-		if (map[key]) throw "Map key [" + key + "] already exists";
-
-		map[key] = value;
+		key = propertyKey(key);
+		if (key in map) throw "Map key [" + key + "] already exists";
 
 		if (compare) {
 			idx = array.binaryInsert(list, value, compare, true);
@@ -40,6 +45,12 @@ export default function(compare) {
 			}
 		}
 
+		if (idx === keys.length) {
+			keys.push(key);
+		} else {
+			keys.splice(idx, 0, key);
+		}
+		map[key] = value;
 		return idx;
 	};
 
@@ -51,7 +62,8 @@ export default function(compare) {
 	list.remove = function(key) {
 		var idx = list.indexOfKey(key);
 		if (idx >= 0) {
-			delete map[key];
+			delete map[keys[idx]];
+			keys.splice(idx, 1);
 			list.splice(idx, 1);
 		}
 
@@ -73,13 +85,14 @@ export default function(compare) {
 	 * @returns {number} Index of value position. -1 if key doesn't exist
 	 */
 	list.indexOfKey = function(key) {
-		var value = map[key];
-		if (value === undefined) {
+		key = propertyKey(key);
+		if (!(key in map)) {
 			return -1;
 		}
+		// Search values directly and use the key to distinguish equal matches.
 		return compare
-			? sortedIndexOf(list, value, compare)
-			: list.indexOf(value);
+			? sortedIndexOf(list, map[key], compare, (a, b, idx) => keys[idx] === key)
+			: keys.indexOf(key);
 	};
 
 	return list;
