@@ -64,6 +64,19 @@ describe("SortedMap", () => {
 		assert.strictEqual(map.indexOfKey(20), 0);
 	});
 
+	it("moves the requested key when several keys share a value", () => {
+		const map = new SortedMap();
+		map.add('first', false);
+		map.add('middle', true);
+		map.add('last', false);
+
+		assert.strictEqual(map.move('last', 0), 2);
+		assert.deepStrictEqual(map.slice(), [ false, false, true ]);
+		assert.strictEqual(map.indexOfKey('last'), 0);
+		assert.strictEqual(map.indexOfKey('first'), 1);
+		assert.strictEqual(map.remove('middle'), 2);
+	});
+
 	it("allows retrying a key after the comparator rejects an insertion", () => {
 		const map = new SortedMap((a, b) => {
 			if (b === null) throw new Error("Missing value");

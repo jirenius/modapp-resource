@@ -71,6 +71,28 @@ export default function(compare) {
 	};
 
 	/**
+	 * Moves a key and its value together without changing the lookup table.
+	 * @param {string|number} key Key of the item to move.
+	 * @param {number} idx Final zero-based index.
+	 * @returns {number} Previous index, or -1 if the key is missing.
+	 */
+	list.move = function(key, idx) {
+		if (compare) throw new Error("Cannot move items in a list with a compare function.");
+
+		const oldIdx = list.indexOfKey(key);
+		if (oldIdx < 0 || oldIdx === idx) return oldIdx;
+		if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) {
+			throw new RangeError("Index out of bounds.");
+		}
+
+		const [ storedKey ] = keys.splice(oldIdx, 1);
+		const [ value ] = list.splice(oldIdx, 1);
+		keys.splice(idx, 0, storedKey);
+		list.splice(idx, 0, value);
+		return oldIdx;
+	};
+
+	/**
 	 * Gets a value from the map by key
 	 * @param {string} key Key of value to get
 	 * @returns {*} Stored value. Undefined if key doesn't exist
